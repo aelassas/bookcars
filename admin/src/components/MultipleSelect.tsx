@@ -14,6 +14,8 @@ import {
   LocationOn as LocationIcon,
   Flag as CountryIcon,
   AccountCircle,
+  Storefront as StorefrontIcon,
+  DirectionsCar as CarIcon,
 } from '@mui/icons-material'
 import * as bookcarsTypes from ':bookcars-types'
 import * as bookcarsHelper from ':bookcars-helper'
@@ -187,7 +189,9 @@ const MultipleSelect = ({
                       <>
                         <InputAdornment position="start">
                           <div className="supplier-ia">
-                            <img src={bookcarsHelper.joinURL(env.CDN_USERS, option.image)} alt={option.name} />
+                            {option.image
+                              ? <img src={bookcarsHelper.joinURL(env.CDN_USERS, option.image)} alt={option.name} />
+                              : <StorefrontIcon className="avatar-small suo" color="disabled" />}
                           </div>
                         </InputAdornment>
                         {params.InputProps.startAdornment}
@@ -319,7 +323,9 @@ const MultipleSelect = ({
             return (
               <li {..._props} key={option._id} className={`${props.className} ms-option`}>
                 <span className="option-image supplier-ia">
-                  <img src={bookcarsHelper.joinURL(env.CDN_USERS, option.image)} alt={option.name} />
+                  {option.image
+                    ? <img src={bookcarsHelper.joinURL(env.CDN_USERS, option.image)} alt={option.name} />
+                    : <StorefrontIcon color="disabled" />}
                 </span>
                 <span className="option-name">{option.name}</span>
               </li>
@@ -352,13 +358,17 @@ const MultipleSelect = ({
             return (
               <li {..._props} key={option._id} className={`${props.className} ms-option`}>
                 <span className="option-image car-ia">
-                  <img
-                    src={bookcarsHelper.joinURL(env.CDN_CARS, option.image)}
-                    alt={option.name}
-                    style={{
-                      height: env.CAR_OPTION_IMAGE_HEIGHT,
-                    }}
-                  />
+                  {option.image
+                    ? (
+                      <img
+                        src={bookcarsHelper.joinURL(env.CDN_CARS, option.image)}
+                        alt={option.name}
+                        style={{
+                          height: env.CAR_OPTION_IMAGE_HEIGHT,
+                        }}
+                      />
+                    )
+                    : <CarIcon color="disabled" />}
                 </span>
                 <span className="car-option-name">{option.name}</span>
               </li>

@@ -52,15 +52,16 @@ export const isDate = (value?: any): boolean => {
 /**
  * Join two url parts.
  *
+ * Returns undefined when either part is missing so optional images/avatars
+ * never crash a page.
+ *
  * @param {?string} [part1]
  * @param {?string} [part2]
- * @returns {string}
+ * @returns {string | undefined}
  */
-export const joinURL = (part1?: string, part2?: string) => {
+export const joinURL = (part1?: string, part2?: string): string | undefined => {
   if (!part1 || !part2) {
-    const msg = '[joinURL] part undefined'
-    console.log(msg)
-    throw new Error(msg)
+    return undefined
   }
 
   if (part1.charAt(part1.length - 1) === '/') {

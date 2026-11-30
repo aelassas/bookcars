@@ -217,12 +217,13 @@ const BookingList = ({
   }, [pageSize]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const getDate = (date?: string) => {
-    if (date) {
-      const d = new Date(date)
-      return `${bookcarsHelper.formatDatePart(d.getDate())}-${bookcarsHelper.formatDatePart(d.getMonth() + 1)}-${d.getFullYear()}`
+    if (!date) {
+      return ''
     }
-
-    throw new Error('Invalid date')
+    const d = new Date(date)
+    return Number.isNaN(d.valueOf())
+      ? ''
+      : `${bookcarsHelper.formatDatePart(d.getDate())}-${bookcarsHelper.formatDatePart(d.getMonth() + 1)}-${d.getFullYear()}`
   }
 
   const getColumns = (): GridColDef<bookcarsTypes.Booking>[] => {
@@ -231,25 +232,29 @@ const BookingList = ({
         field: 'driver',
         headerName: strings.DRIVER,
         flex: 1,
-        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <Link href={`/user?u=${(row.driver as bookcarsTypes.User)._id}`}>{value}</Link>,
+        minWidth: 160,
+        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <Link href={`/user?u=${(row.driver as bookcarsTypes.User)?._id}`}>{value}</Link>,
         valueGetter: (value: bookcarsTypes.User) => value?.fullName,
       },
       {
         field: 'from',
         headerName: commonStrings.FROM,
         flex: 1,
+        minWidth: 110,
         valueGetter: (value: string) => getDate(value),
       },
       {
         field: 'to',
         headerName: commonStrings.TO,
         flex: 1,
+        minWidth: 110,
         valueGetter: (value: string) => getDate(value),
       },
       {
         field: 'price',
         headerName: strings.PRICE,
         flex: 1,
+        minWidth: 120,
         renderCell: ({ value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <span className="bp">{value}</span>,
         valueGetter: (value: number) => bookcarsHelper.formatPrice(value, commonStrings.CURRENCY, language as string),
       },
@@ -257,6 +262,7 @@ const BookingList = ({
         field: 'status',
         headerName: strings.STATUS,
         flex: 1,
+        minWidth: 150,
         renderCell: ({ value }: GridRenderCellParams<bookcarsTypes.Booking, bookcarsTypes.BookingStatus>) => <BookingStatus value={value!} showIcon />,
         valueGetter: (value: string) => value,
       },
@@ -265,6 +271,7 @@ const BookingList = ({
         headerName: '',
         sortable: false,
         disableColumnMenu: true,
+        minWidth: 110,
         renderCell: ({ row }: GridRenderCellParams<bookcarsTypes.Booking>) => {
           const handleDelete = (e: React.MouseEvent<HTMLElement>) => {
             e.stopPropagation() // don't select this row after clicking
@@ -323,7 +330,8 @@ const BookingList = ({
         field: 'car',
         headerName: strings.CAR,
         flex: 1,
-        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <Link href={`/car?cr=${(row.car as bookcarsTypes.Car)._id}`}>{value}</Link>,
+        minWidth: 180,
+        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <Link href={`/car?cr=${(row.car as bookcarsTypes.Car)?._id}`}>{value}</Link>,
         valueGetter: (value: bookcarsTypes.Car) => value?.name,
       })
     }
@@ -333,8 +341,9 @@ const BookingList = ({
         field: 'supplier',
         headerName: commonStrings.SUPPLIER,
         flex: 1,
+        minWidth: 160,
         renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => (
-          <Link href={`/supplier?c=${(row.supplier as bookcarsTypes.User)._id}`} className="cell-supplier">
+          <Link href={`/supplier?c=${(row.supplier as bookcarsTypes.User)?._id}`} className="cell-supplier">
             <img src={helper.getUserAvatarUrl((row.supplier as bookcarsTypes.User).avatar)} alt={value} />
           </Link>
         ),

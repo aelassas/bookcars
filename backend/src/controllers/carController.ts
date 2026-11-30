@@ -760,7 +760,7 @@ export const getCars = async (req: Request, res: Response) => {
     const size = Number.parseInt(req.params.size as string, 10)
     const suppliers = req.user?.type === bookcarsTypes.UserType.Supplier
       ? [new mongoose.Types.ObjectId(req.user._id)]
-      : body.suppliers!.map((id) => new mongoose.Types.ObjectId(id))
+      : (body.suppliers || []).map((id) => new mongoose.Types.ObjectId(id))
     const {
       carType,
       gearbox,
