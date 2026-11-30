@@ -119,6 +119,7 @@ const Checkout = () => {
   const [rentalMode, setRentalMode] = useState<bookcarsTypes.RentalMode>(bookcarsTypes.RentalMode.WithDriver)
   const [tripScope, setTripScope] = useState<bookcarsTypes.TripScope>(bookcarsTypes.TripScope.IntraCity)
   const [quote, setQuote] = useState<BookingService.PakistanQuote>()
+  const [checkoutStep, setCheckoutStep] = useState(1)
 
   const birthDateRef = useRef<HTMLInputElement | null>(null)
   const additionalDriverBirthDateRef = useRef<HTMLInputElement | null>(null)
@@ -152,6 +153,8 @@ const Checkout = () => {
     clearErrors,
     setFocus,
     trigger,
+    getValues,
+    setError,
   } = useForm<FormFields>({
     resolver: zodResolver(schema),
     mode: 'onBlur',
@@ -407,21 +410,79 @@ return
   }
 
   const onError = () => {
+    setCheckoutStep(2)
     const firstErrorField = Object.keys(errors)[0] as keyof FormFields
     if (firstErrorField) {
       if (firstErrorField === 'birthDate' && birthDateRef.current) {
-        birthDateRef.current.focus()
+        window.requestAnimationFrame(() => birthDateRef.current?.focus())
       }
       if (firstErrorField === 'additionalDriverBirthDate' && additionalDriverBirthDateRef.current) {
-        additionalDriverBirthDateRef.current.focus()
+        window.requestAnimationFrame(() => additionalDriverBirthDateRef.current?.focus())
       } else if (firstErrorField === 'additionalDriverEmail' && additionalDriverEmailRef.current) {
-        additionalDriverEmailRef.current.focus()
+        window.requestAnimationFrame(() => additionalDriverEmailRef.current?.focus())
       } else if (firstErrorField === 'additionalDriverPhone' && additionalDriverPhoneRef.current) {
-        additionalDriverPhoneRef.current.focus()
+        window.requestAnimationFrame(() => additionalDriverPhoneRef.current?.focus())
       } else {
-        setFocus(firstErrorField)
+        window.requestAnimationFrame(() => setFocus(firstErrorField))
       }
     }
+  }
+
+  const continueToPayment = async () => {
+    clearErrors(['cnicNumber', 'fullName', 'email', 'phone', 'birthDate', 'tos'])
+    const values = getValues()
+    const cnic = values.cnicNumber || user?.cnicNumber || ''
+    let valid = true
+
+    if (!/^\d{5}-\d{7}-\d$/.test(cnic)) {
+      setError('cnicNumber', { type: 'manual', message: 'Enter a valid CNIC in the format 12345-1234567-1.' })
+      valid = false
+    }
+    if (rentalMode === bookcarsTypes.RentalMode.SelfDrive
+      && (user?.kycStatus !== bookcarsTypes.KycStatus.Verified || !(values.drivingLicenseNumber || user?.drivingLicenseNumber))) {
+      setError('drivingLicenseNumber', { type: 'manual', message: 'Self-drive requires verified CNIC and driving license details in your profile.' })
+      valid = false
+    }
+    if (!authenticated) {
+      const detailsValid = await trigger(['email', 'phone', 'birthDate'])
+      valid = valid && detailsValid
+      if (!values.fullName?.trim()) {
+        setError('fullName', { type: 'manual', message: 'Enter the driver’s full name.' })
+        valid = false
+      }
+      if (!values.email?.trim()) {
+        setError('email', { type: 'manual', message: 'Enter the driver’s email address.' })
+        valid = false
+      }
+      if (!values.phone?.trim()) {
+        setError('phone', { type: 'manual', message: 'Enter the driver’s phone number.' })
+        valid = false
+      }
+      if (!values.birthDate) {
+        setError('birthDate', { type: 'manual', message: 'Enter the driver’s date of birth.' })
+        valid = false
+      }
+      if (!values.tos) {
+        setError('tos', { type: 'manual', message: commonStrings.TOS_ERROR })
+        valid = false
+      }
+    }
+    if (car?.supplier.licenseRequired && !license) {
+      setLicenseRequired(true)
+      valid = false
+    }
+
+    if (valid) {
+      setCheckoutStep(3)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
+
+  const goToCheckoutStep = (step: number) => {
+    setCheckoutStep(step)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const onLoad = async (_user?: bookcarsTypes.User) => {
@@ -549,27 +610,27 @@ return
             <div className="checkout">
               <div className="checkout-main-column">
                 <Paper className="checkout-form" elevation={6}>
-                  <div className="checkout-stepper-header">
-                    <a className="stepper-step" href="#checkout-step-1">
-                      <span className="step-number">1</span>
+                  <div className="checkout-stepper-header" aria-label="Booking progress">
+                    <button type="button" className={`stepper-step ${checkoutStep === 1 ? 'is-active' : ''}`} aria-current={checkoutStep === 1 ? 'step' : undefined} onClick={() => goToCheckoutStep(1)}>
+                      <span className="step-number">{checkoutStep > 1 ? '✓' : '1'}</span>
                       <span className="step-text">Rental options</span>
-                    </a>
+                    </button>
                     <span className="stepper-arrow">›</span>
-                    <a className="stepper-step" href="#checkout-step-2">
-                      <span className="step-number">2</span>
+                    <button type="button" className={`stepper-step ${checkoutStep === 2 ? 'is-active' : ''}`} aria-current={checkoutStep === 2 ? 'step' : undefined} disabled={checkoutStep < 2} onClick={() => goToCheckoutStep(2)}>
+                      <span className="step-number">{checkoutStep > 2 ? '✓' : '2'}</span>
                       <span className="step-text">Identity details</span>
-                    </a>
+                    </button>
                     <span className="stepper-arrow">›</span>
-                    <a className="stepper-step" href="#checkout-step-3">
+                    <button type="button" className={`stepper-step ${checkoutStep === 3 ? 'is-active' : ''}`} aria-current={checkoutStep === 3 ? 'step' : undefined} disabled={checkoutStep < 3} onClick={() => goToCheckoutStep(3)}>
                       <span className="step-number">3</span>
                       <span className="step-text">Payment</span>
-                    </a>
+                    </button>
                   </div>
 
                   <form onSubmit={handleSubmit(onSubmit, onError)}>
                     <div>
                       {/* STEP 1: Protection & Chauffeur */}
-                      <div className="checkout-step-section" id="checkout-step-1">
+                      <div className="checkout-step-section" id="checkout-step-1" hidden={checkoutStep !== 1}>
                         <div className="checkout-step-title">
                           <span className="step-badge">STEP 1</span>
                           <h2>Protection & Chauffeur Experience</h2>
@@ -617,10 +678,13 @@ return
                           onFullInsuranceChange={(value) => setValue('fullInsurance', value)}
                           onAdditionalDriverChange={(value) => setValue('additionalDriver', value)}
                         />
+                        <div className="checkout-step-actions">
+                          <Button type="button" variant="contained" onClick={() => goToCheckoutStep(2)}>Continue to driver details</Button>
+                        </div>
                       </div>
 
                       {/* STEP 2: 2-Minute CNIC & KYC */}
-                      <div className="checkout-step-section" id="checkout-step-2">
+                      <div className="checkout-step-section" id="checkout-step-2" hidden={checkoutStep !== 2}>
                         <div className="checkout-step-title">
                           <span className="step-badge">STEP 2</span>
                           <h2>2-Minute CNIC & Digital KYC Verification</h2>
@@ -630,14 +694,14 @@ return
                           <div className="checkout-info"><DriverIcon /><span>Pakistani National Identity (CNIC)</span></div>
                           <FormControl fullWidth margin="dense">
                             <InputLabel required>CNIC (12345-1234567-1)</InputLabel>
-                            <OutlinedInput {...register('cnicNumber')} label="CNIC (12345-1234567-1)" autoComplete="off" placeholder="35201-1234567-1" />
-                            <FormHelperText>Required by SBP & Government for vehicle release. Matches your Nadra registration.</FormHelperText>
+                            <OutlinedInput {...register('cnicNumber')} label="CNIC (12345-1234567-1)" autoComplete="off" placeholder="35201-1234567-1" error={!!errors.cnicNumber} />
+                            <FormHelperText error={!!errors.cnicNumber}>{errors.cnicNumber?.message || 'Required for booking confirmation and vehicle handover.'}</FormHelperText>
                           </FormControl>
                           {rentalMode === bookcarsTypes.RentalMode.SelfDrive && (
                             <FormControl fullWidth margin="dense">
                               <InputLabel required>Driving License Number</InputLabel>
-                              <OutlinedInput {...register('drivingLicenseNumber')} label="Driving License Number" autoComplete="off" placeholder="ICT-LE-12345" />
-                              <FormHelperText>Required for self-drive. Must be valid on the trip dates.</FormHelperText>
+                              <OutlinedInput {...register('drivingLicenseNumber')} label="Driving License Number" autoComplete="off" placeholder="ICT-LE-12345" error={!!errors.drivingLicenseNumber} />
+                              <FormHelperText error={!!errors.drivingLicenseNumber}>{errors.drivingLicenseNumber?.message || 'Required for self-drive. Must be valid on the trip dates.'}</FormHelperText>
                             </FormControl>
                           )}
                           {quote && <Alert severity="info" sx={{ mt: 1 }}>Your itemized PKR quote is ready.</Alert>}
@@ -704,6 +768,7 @@ return
                               error={!!errors.fullName}
                               autoComplete="off"
                             />
+                            <FormHelperText error={!!errors.fullName}>{errors.fullName?.message || ''}</FormHelperText>
                           </FormControl>
                           <FormControl fullWidth margin="dense">
                             <InputLabel className="required">{commonStrings.EMAIL}</InputLabel>
@@ -934,8 +999,13 @@ return
                         </div>
                       </div>
                     )}
+                        <div className="checkout-step-actions">
+                          <Button type="button" variant="outlined" onClick={() => goToCheckoutStep(1)}>Back to rental options</Button>
+                          <Button type="button" variant="contained" onClick={() => void continueToPayment()}>Continue to payment</Button>
+                        </div>
                       </div>
 
+                    <div hidden={checkoutStep !== 3}>
                     {/* STEP 3: JazzCash / Easypaisa / Raast 20% Escrow Lock */}
                     <div className="checkout-step-section" id="checkout-step-3">
                       <div className="checkout-step-title">
@@ -1146,6 +1216,7 @@ return
                         ) : null
                     )}
                     <div className="checkout-buttons">
+                      <Button type="button" variant="outlined" onClick={() => goToCheckoutStep(2)}>Back to driver details</Button>
                       {(
                         (onlinePaymentConfigured && env.PAYMENT_GATEWAY === bookcarsTypes.PaymentGateway.Stripe && !clientSecret)
                         || (onlinePaymentConfigured && env.PAYMENT_GATEWAY === bookcarsTypes.PaymentGateway.PayPal && !payPalInit)
@@ -1191,6 +1262,7 @@ return
                       >
                         {commonStrings.CANCEL}
                       </Button>
+                    </div>
                     </div>
                     </div>
                   </div>

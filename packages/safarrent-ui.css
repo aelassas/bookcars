@@ -83,6 +83,12 @@ html[data-app] #root :is(.signin-form,.signup-form,.forgot-password-form,.reset-
 html[data-app] #root :is(.signin-form-title,.signup-form-title,.settings-form-title,.password-reset-form-title,.country-form-title,.location-form-title,.user-form-title,.supplier-form-title,.bank-details-form-title) {
   color: var(--sr-text); font-size: clamp(24px,2vw,30px); font-weight: 750; text-align: start; margin-top: 0;
 }
+/* The sign-in reset link is an inline control, not a full-page auth layout. */
+html[data-app='admin'] #root .signin-form .forgot-password {
+  min-height: 0; height: auto; margin: 4px 0 8px; padding: 0;
+}
+html[data-app='admin'] #root .signin-form .form-error { height: auto; min-height: 0; padding-top: 8px; }
+html[data-app='admin'] #root .signin-form .MuiOutlinedInput-input:focus-visible { outline: none; }
 html[data-app] #root :is(.sr-auth-bg,.sr-content-bg) { background: var(--sr-ink); }
 html[data-app] #root :is(.sr-card-title,.sr-logo-text,.sr-field-label,.sr-label,.sr-content-title) { color: var(--sr-text); }
 html[data-app] #root :is(.sr-card-subtitle,.sr-logo-badge,.sr-auth-footer,.sr-divider,.sr-footer-text) { color: var(--sr-muted); }

@@ -35,6 +35,20 @@ div.checkout .checkout-main-column {
   gap: 8px;
 }
 
+.checkout-stepper-header button.stepper-step {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+.checkout-stepper-header button.stepper-step:disabled { cursor: default; opacity: .55; }
+.checkout-stepper-header .stepper-step.is-active .step-number { background: var(--sr-emerald); }
+.checkout-stepper-header .stepper-step:not(.is-active) .step-number { background: var(--sr-border); color: var(--sr-muted); }
+.checkout-step-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+.checkout-step-section[hidden], [hidden] { display: none !important; }
+
 .step-number {
   width: 26px;
   height: 26px;

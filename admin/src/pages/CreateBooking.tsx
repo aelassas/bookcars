@@ -96,6 +96,9 @@ const CreateBooking = () => {
   const [fromError, setFromError] = useState(false)
   const [toError, setToError] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [driverMode, setDriverMode] = useState<'self' | 'chauffeur'>('self')
+  const [escrowStatus, setEscrowStatus] = useState<'deposit_locked' | 'deposit_refunded' | 'overdue'>('deposit_locked')
+  const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS[0])
 
   const {
     register,
@@ -656,8 +659,8 @@ setValue('status', value)
               </Button>
             </Box>
           </form>
-        </Paper>
-      </div>
+        </Box>
+      </Box>
 
       {loading && <Backdrop text={commonStrings.PLEASE_WAIT} />}
     </Layout>

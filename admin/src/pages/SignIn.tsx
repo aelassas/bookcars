@@ -90,12 +90,11 @@ const SignIn = () => {
     }
   }
 
-  // One-click demo sign-in: fills the seeded demo credentials and submits the form.
+  // Fill the seeded demo credentials so the user can review them before signing in.
   const fillDemoAccount = (account: DemoAccount) => {
     clearErrors()
     setValue('email', account.email, { shouldValidate: true })
     setValue('password', DEMO_PASSWORD, { shouldValidate: true })
-    void handleSubmit(onSubmit)()
   }
 
   useEffect(() => {

@@ -473,8 +473,9 @@ export const checkout = async (req: Request, res: Response) => {
       return
     }
 
-    // Calculate expected total price
-    const expectedBasePrice = bookcarsHelper.calculateTotalPrice(
+    // Recalculate the base rental price on the server so submitted totals cannot
+    // be trusted. Add the selected Pakistan rental-mode and trip-scope charges below.
+    const baseRentPKR = Number((bookcarsHelper.calculateTotalPrice(
       carObj as unknown as bookcarsTypes.Car,
       fromDate,
       toDate,
@@ -487,7 +488,7 @@ export const checkout = async (req: Request, res: Response) => {
         fullInsurance: bookingInput.fullInsurance,
         additionalDriver: bookingInput.additionalDriver,
       }
-    )
+    ) || 0).toFixed(0))
     const rentalDays = Math.max(1, bookcarsHelper.days(fromDate, toDate))
     const driverAllowancePKR = rentalMode === bookcarsTypes.RentalMode.WithDriver ? (carObj.driverDailyAllowancePkr || 2500) * rentalDays : 0
     const outOfCitySurchargePKR = tripScope === bookcarsTypes.TripScope.IntraCity ? 0 : (carObj.outOfCitySurchargePkr || 1500)

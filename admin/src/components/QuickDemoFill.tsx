@@ -26,9 +26,10 @@ interface QuickDemoFillProps {
 const QuickDemoFill = ({ accounts = DEMO_ACCOUNTS, onSelect, disabled }: QuickDemoFillProps) => (
   <div className="quick-demo-fill">
     <div className="quick-demo-fill-head">
-      <span>Quick demo fill</span>
-      <span className="quick-demo-fill-password">{DEMO_PASSWORD}</span>
+      <span className="quick-demo-fill-title">Demo sign-in</span>
+      <span className="quick-demo-fill-password"><span>Password</span> {DEMO_PASSWORD}</span>
     </div>
+    <p className="quick-demo-fill-hint">Choose Admin or Supplier to fill the email and password.</p>
     <div className="quick-demo-fill-grid">
       {accounts.map((account) => (
         <Button
