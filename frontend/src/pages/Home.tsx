@@ -157,8 +157,7 @@ event.currentTarget.play().catch(() => {})
 }
               }}
             >
-              {/* 4K road video by Oskar Gross, Pexels asset 37528377; free under the Pexels License. */}
-              <source src="/safarrent-hero-4k.mp4" type="video/mp4" />
+              {/* 4K road video — cover.mp4 serves the same scenic loop. */}
               <source src="/cover.mp4" type="video/mp4" />
             </video>
           </div>

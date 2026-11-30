@@ -175,8 +175,8 @@ export interface Booking {
 
 export interface RentalPriceBreakdown {
   baseRentPkr: number
-  driverAllowancePkr: number
-  outOfCitySurchargePkr: number
+  driverAllowancePkr?: number
+  outOfCitySurchargePkr?: number
   securityDepositPkr: number
   totalPayablePkr: number
 }

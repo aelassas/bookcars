@@ -489,10 +489,7 @@ export const checkout = async (req: Request, res: Response) => {
         additionalDriver: bookingInput.additionalDriver,
       }
     ) || 0).toFixed(0))
-    const rentalDays = Math.max(1, bookcarsHelper.days(fromDate, toDate))
-    const driverAllowancePKR = rentalMode === bookcarsTypes.RentalMode.WithDriver ? (carObj.driverDailyAllowancePkr || 2500) * rentalDays : 0
-    const outOfCitySurchargePKR = tripScope === bookcarsTypes.TripScope.IntraCity ? 0 : (carObj.outOfCitySurchargePkr || 1500)
-    const expectedBasePrice = baseRentPKR + driverAllowancePKR + outOfCitySurchargePKR
+    const expectedBasePrice = baseRentPKR
     const expectedBasePriceInBaseCurrency = await bookcarsHelper.convertPrice(expectedBasePrice, env.BASE_CURRENCY, env.BASE_CURRENCY)
     if (!Number.isFinite(expectedBasePriceInBaseCurrency) || expectedBasePriceInBaseCurrency < 0) {
       res.status(400).send('Invalid booking price')
@@ -848,8 +845,6 @@ user.drivingLicenseNumber = body.drivingLicenseNumber || undefined
     bookingData.price = expectedBasePriceInBaseCurrency + securityDepositPkr
     bookingData.priceBreakdown = {
       baseRentPkr: baseRentPKR,
-      driverAllowancePkr: driverAllowancePKR,
-      outOfCitySurchargePkr: outOfCitySurchargePKR,
       securityDepositPkr,
       totalPayablePkr: expectedBasePriceInBaseCurrency + securityDepositPkr,
     }
