@@ -1241,26 +1241,26 @@ export const getBooking = async (req: Request, res: Response) => {
     const sessionUser = sessionUserId ? await User.findById(sessionUserId) : null
 
     const booking = await Booking.findById(id)
-      .populate<{ supplier: env.UserInfo }>('supplier')
-      .populate<{ car: env.CarInfo }>({
+      .populate<{ supplier: env.UserInfo | null }>('supplier')
+      .populate<{ car: (Omit<env.CarInfo, 'supplier'> & { supplier: env.UserInfo | null }) | null }>({
         path: 'car',
         populate: {
           path: 'supplier',
           model: 'User',
         },
       })
-      .populate<{ driver: env.UserInfo }>({
+      .populate<{ driver: env.UserInfo | null }>({
         path: 'driver',
         select: '_id fullName avatar',
       })
-      .populate<{ pickupLocation: env.LocationInfo }>({
+      .populate<{ pickupLocation: env.LocationInfo | null }>({
         path: 'pickupLocation',
         populate: {
           path: 'values',
           model: 'LocationValue',
         },
       })
-      .populate<{ dropOffLocation: env.LocationInfo }>({
+      .populate<{ dropOffLocation: env.LocationInfo | null }>({
         path: 'dropOffLocation',
         populate: {
           path: 'values',
@@ -1275,8 +1275,8 @@ export const getBooking = async (req: Request, res: Response) => {
       const isValidSession = !!sessionId && booking.sessionId === sessionId
 
       // 2. Role-Based Authorization Check
-      const isOwner = !!sessionUserId && booking.driver._id?.toString() === sessionUserId
-      const isSupplier = !!sessionUser && sessionUser.type === bookcarsTypes.UserType.Supplier && booking.supplier._id?.toString() === sessionUserId
+      const isOwner = !!sessionUserId && booking.driver?._id?.toString() === sessionUserId
+      const isSupplier = !!sessionUser && sessionUser.type === bookcarsTypes.UserType.Supplier && booking.supplier?._id?.toString() === sessionUserId
       const isAdmin = !!sessionUser && sessionUser.type === bookcarsTypes.UserType.Admin
 
       if (!isValidSession && !isOwner && !isSupplier && !isAdmin) {
@@ -1287,24 +1287,32 @@ export const getBooking = async (req: Request, res: Response) => {
 
       const { language } = req.params
 
-      booking.supplier = {
-        _id: booking.supplier._id,
-        fullName: booking.supplier.fullName,
-        avatar: booking.supplier.avatar,
-        payLater: booking.supplier.payLater,
-        priceChangeRate: booking.supplier.priceChangeRate,
+      const { supplier, car, driver, pickupLocation, dropOffLocation } = booking
+      if (!isAdmin && (!supplier || !car?.supplier || !driver || !pickupLocation || !dropOffLocation)) {
+        res.sendStatus(204)
+        return
       }
 
-      booking.car.supplier = {
-        _id: booking.car.supplier._id,
-        fullName: booking.car.supplier.fullName,
-        avatar: booking.car.supplier.avatar,
-        payLater: booking.car.supplier.payLater,
-        priceChangeRate: booking.car.supplier.priceChangeRate,
+      if (supplier) {
+        const { _id, fullName, avatar, payLater, priceChangeRate } = supplier
+        booking.supplier = { _id, fullName, avatar, payLater, priceChangeRate }
       }
 
-      booking.pickupLocation.name = booking.pickupLocation.values.filter((value) => value.language === language)[0].value
-      booking.dropOffLocation.name = booking.dropOffLocation.values.filter((value) => value.language === language)[0].value
+      if (car?.supplier) {
+        const { _id, fullName, avatar, payLater, priceChangeRate } = car.supplier
+        car.supplier = { _id, fullName, avatar, payLater, priceChangeRate }
+      }
+
+      if (pickupLocation) {
+        pickupLocation.name = pickupLocation.values.find((value) => value.language === language)?.value
+          ?? pickupLocation.values[0]?.value
+          ?? ''
+      }
+      if (dropOffLocation) {
+        dropOffLocation.name = dropOffLocation.values.find((value) => value.language === language)?.value
+          ?? dropOffLocation.values[0]?.value
+          ?? ''
+      }
 
       res.json(booking)
       return
@@ -1386,8 +1394,17 @@ export const getBookings = async (req: Request, res: Response) => {
     }
     // end of security check
 
+    const includeIncomplete = sessionUser.type === bookcarsTypes.UserType.Admin
+    const lookupIncompleteById = includeIncomplete && helper.isValidObjectId(keyword)
     const $match: mongoose.QueryFilter<any> = {
-      $and: [{ 'supplier._id': { $in: suppliers } }, { status: { $in: statuses } }, { expireAt: null }],
+      $and: [{ status: { $in: statuses } }, { expireAt: null }],
+    }
+
+    if (lookupIncompleteById) {
+      // Allow an administrator to find a booking by ID after its supplier has been deleted.
+      $match.$and!.push({
+        $or: [{ 'supplier._id': { $in: suppliers } }, { supplier: { $exists: false } }],
+      })
     }
 
     if (sessionUser.type === bookcarsTypes.UserType.User) {
@@ -1447,6 +1464,7 @@ export const getBookings = async (req: Request, res: Response) => {
     const { language } = req.params
 
     const data = await Booking.aggregate([
+      { $match: lookupIncompleteById ? {} : { supplier: { $in: suppliers } } },
       {
         $lookup: {
           from: 'User',
@@ -1459,7 +1477,7 @@ export const getBookings = async (req: Request, res: Response) => {
           as: 'supplier',
         },
       },
-      { $unwind: { path: '$supplier', preserveNullAndEmptyArrays: false } },
+      { $unwind: { path: '$supplier', preserveNullAndEmptyArrays: includeIncomplete } },
       {
         $lookup: {
           from: 'Car',
@@ -1472,7 +1490,7 @@ export const getBookings = async (req: Request, res: Response) => {
           as: 'car',
         },
       },
-      { $unwind: { path: '$car', preserveNullAndEmptyArrays: false } },
+      { $unwind: { path: '$car', preserveNullAndEmptyArrays: includeIncomplete } },
       {
         $lookup: {
           from: 'User',
@@ -1488,7 +1506,7 @@ export const getBookings = async (req: Request, res: Response) => {
           as: 'driver',
         },
       },
-      { $unwind: { path: '$driver', preserveNullAndEmptyArrays: false } },
+      { $unwind: { path: '$driver', preserveNullAndEmptyArrays: includeIncomplete } },
       {
         $lookup: {
           from: 'Location',
@@ -1519,7 +1537,7 @@ export const getBookings = async (req: Request, res: Response) => {
         },
       },
       {
-        $unwind: { path: '$pickupLocation', preserveNullAndEmptyArrays: false },
+        $unwind: { path: '$pickupLocation', preserveNullAndEmptyArrays: includeIncomplete },
       },
       {
         $lookup: {
@@ -1553,7 +1571,7 @@ export const getBookings = async (req: Request, res: Response) => {
       {
         $unwind: {
           path: '$dropOffLocation',
-          preserveNullAndEmptyArrays: false,
+          preserveNullAndEmptyArrays: includeIncomplete,
         },
       },
       {
@@ -1571,11 +1589,13 @@ export const getBookings = async (req: Request, res: Response) => {
       },
     ])
 
-    const bookings: env.BookingInfo[] = data[0].resultData
+    const bookings: (Omit<env.BookingInfo, 'supplier'> & { supplier?: env.UserInfo })[] = data[0].resultData
 
     for (const booking of bookings) {
-      const { _id, fullName, avatar, priceChangeRate } = booking.supplier
-      booking.supplier = { _id, fullName, avatar, priceChangeRate }
+      if (booking.supplier) {
+        const { _id, fullName, avatar, priceChangeRate } = booking.supplier
+        booking.supplier = { _id, fullName, avatar, priceChangeRate }
+      }
     }
 
     res.json(data)

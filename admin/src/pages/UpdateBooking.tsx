@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  Alert,
   FormControl,
   FormControlLabel,
   Switch,
@@ -161,6 +162,7 @@ const UpdateBooking = () => {
   const [formError, setFormError] = useState(false)
   const [booking, setBooking] = useState<bookcarsTypes.Booking>()
   const [visible, setVisible] = useState(false)
+  const [historicalBooking, setHistoricalBooking] = useState<Pick<bookcarsTypes.Booking, 'from' | 'to' | 'status' | 'price'>>()
   const [carObj, setCarObj] = useState<bookcarsTypes.Car>()
   const [isSupplier, setIsSupplier] = useState(false)
   const [minDate, setMinDate] = useState<Date>()
@@ -337,15 +339,16 @@ const UpdateBooking = () => {
             const _booking = await BookingService.getBooking(id)
 
             if (_booking) {
-              if (!helper.admin(_user) && (_booking.supplier as bookcarsTypes.User)._id !== _user._id) {
+              if (!helper.admin(_user) && (_booking.supplier as bookcarsTypes.User | null)?._id !== _user._id) {
                 setLoading(false)
                 setNoMatch(true)
                 return
               }
 
-              if (!_booking.driver) {
+              const bookedCar = _booking.car as bookcarsTypes.Car | null
+              if (!_booking.supplier || !bookedCar?.supplier || !_booking.driver || !_booking.pickupLocation || !_booking.dropOffLocation) {
                 setLoading(false)
-                setNoMatch(true)
+                setHistoricalBooking(_booking)
                 return
               }
 
@@ -422,6 +425,27 @@ const UpdateBooking = () => {
 
   return (
     <Layout onLoad={onLoad} strict>
+      {historicalBooking && (
+        <div className="booking">
+          <div className="col-1">
+            <Alert severity="warning">{strings.INCOMPLETE_BOOKING}</Alert>
+            <dl>
+              <dt>{commonStrings.FROM}</dt>
+              <dd>{new Date(historicalBooking.from).toLocaleString(language)}</dd>
+              <dt>{commonStrings.TO}</dt>
+              <dd>{new Date(historicalBooking.to).toLocaleString(language)}</dd>
+              <dt>{blStrings.STATUS}</dt>
+              <dd>{helper.getBookingStatus(historicalBooking.status)}</dd>
+              <dt>{blStrings.PRICE}</dt>
+              <dd>
+                {historicalBooking.price === undefined
+                  ? '—'
+                  : bookcarsHelper.formatPrice(historicalBooking.price, commonStrings.CURRENCY, language)}
+              </dd>
+            </dl>
+          </div>
+        </div>
+      )}
       {visible && booking && (
         <div className="booking">
           <div className="col-1">
