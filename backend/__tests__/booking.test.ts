@@ -2301,6 +2301,62 @@ describe('GET /api/booking-id/:sessionId', () => {
 })
 
 describe('POST /api/bookings/:page/:size/:language', () => {
+  it.each(['supplier', 'car', 'driver', 'pickupLocation', 'dropOffLocation'] as const)(
+    'lets administrators find and open bookings with a missing %s',
+    async (reference) => {
+      const booking = await Booking.create({
+        supplier: SUPPLIER_ID,
+        car: CAR1_ID,
+        driver: DRIVER1_ID,
+        pickupLocation: LOCATION_ID,
+        dropOffLocation: LOCATION_ID,
+        from: new Date(2024, 2, 1),
+        to: new Date(2024, 2, 4),
+        status: bookcarsTypes.BookingStatus.Reserved,
+        price: 125,
+        [reference]: new mongoose.Types.ObjectId(),
+      })
+      const id = booking._id
+
+      try {
+        const admin = await testHelper.signinAsAdmin()
+        const customer = await testHelper.generateToken(DRIVER1_ID)
+        const supplierToken = await testHelper.generateToken(SUPPLIER_ID)
+        const unrelated = await testHelper.signinAsUser()
+        const detailUrl = `/api/booking/${id}/${testHelper.LANGUAGE}`
+        const listUrl = `/api/bookings/${testHelper.PAGE}/${testHelper.SIZE}/${testHelper.LANGUAGE}`
+        const payload = {
+          suppliers: [SUPPLIER_ID],
+          statuses: [booking.status],
+          filter: { keyword: id.toString() },
+        }
+
+        const list = await request(app).post(listUrl).set(env.X_ACCESS_TOKEN, admin).send(payload)
+        expect(list.statusCode).toBe(200)
+        expect(list.body[0].resultData).toHaveLength(1)
+        expect(list.body[0].resultData[0]._id).toBe(id.toString())
+        expect(list.body[0].resultData[0][reference]).toBeUndefined()
+        expect(list.body[0].pageInfo[0].totalRecords).toBe(1)
+
+        const detail = await request(app).get(detailUrl).set(env.X_ACCESS_TOKEN, admin)
+        expect(detail.statusCode).toBe(200)
+        expect(detail.body[reference]).toBeNull()
+        expect(detail.body.price).toBe(booking.price)
+
+        for (const token of [customer, supplierToken, unrelated]) {
+          const scopedList = await request(app).post(listUrl).set(env.X_ACCESS_TOKEN, token).send(payload)
+          expect(scopedList.statusCode).toBe(200)
+          expect(scopedList.body[0].resultData).toHaveLength(0)
+        }
+
+        const unrelatedDetail = await request(app).get(detailUrl).set(env.X_ACCESS_TOKEN, unrelated)
+        expect(unrelatedDetail.statusCode).toBe(403)
+      } finally {
+        await Booking.deleteOne({ _id: id })
+      }
+    },
+  )
+
   it('should get bookings', async () => {
     const token = await testHelper.signinAsAdmin()
 

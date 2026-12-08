@@ -231,7 +231,9 @@ const BookingList = ({
         field: 'driver',
         headerName: strings.DRIVER,
         flex: 1,
-        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <Link href={`/user?u=${(row.driver as bookcarsTypes.User)._id}`}>{value}</Link>,
+        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => (
+          row.driver ? <Link href={`/user?u=${(row.driver as bookcarsTypes.User)._id}`}>{value}</Link> : '—'
+        ),
         valueGetter: (value: bookcarsTypes.User) => value?.fullName,
       },
       {
@@ -323,7 +325,9 @@ const BookingList = ({
         field: 'car',
         headerName: strings.CAR,
         flex: 1,
-        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => <Link href={`/car?cr=${(row.car as bookcarsTypes.Car)._id}`}>{value}</Link>,
+        renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => (
+          row.car ? <Link href={`/car?cr=${(row.car as bookcarsTypes.Car)._id}`}>{value}</Link> : '—'
+        ),
         valueGetter: (value: bookcarsTypes.Car) => value?.name,
       })
     }
@@ -334,9 +338,11 @@ const BookingList = ({
         headerName: commonStrings.SUPPLIER,
         flex: 1,
         renderCell: ({ row, value }: GridRenderCellParams<bookcarsTypes.Booking, string>) => (
-          <Link href={`/supplier?c=${(row.supplier as bookcarsTypes.User)._id}`} className="cell-supplier">
-            <img src={bookcarsHelper.joinURL(env.CDN_USERS, (row.supplier as bookcarsTypes.User).avatar)} alt={value} />
-          </Link>
+          row.supplier ? (
+            <Link href={`/supplier?c=${(row.supplier as bookcarsTypes.User)._id}`} className="cell-supplier">
+              <img src={bookcarsHelper.joinURL(env.CDN_USERS, (row.supplier as bookcarsTypes.User).avatar)} alt={value} />
+            </Link>
+          ) : '—'
         ),
         valueGetter: (value: bookcarsTypes.User) => value?.fullName,
       })
@@ -497,6 +503,9 @@ const BookingList = ({
               const from = new Date(booking.from)
               const to = new Date(booking.to)
               const days = bookcarsHelper.days(from, to)
+              const car = booking.car as bookcarsTypes.Car | undefined
+              const driver = booking.driver as bookcarsTypes.User | undefined
+              const supplier = booking.supplier as bookcarsTypes.User | undefined
 
               return (
                 <div key={booking._id} className="booking-details">
@@ -506,13 +515,13 @@ const BookingList = ({
                   <div className="booking-detail" style={{ height: bookingDetailHeight }}>
                     <span className="booking-detail-title">{strings.CAR}</span>
                     <div className="booking-detail-value">
-                      <Link href={`car/?cr=${(booking.car as bookcarsTypes.Car)._id}`}>{(booking.car as bookcarsTypes.Car).name}</Link>
+                      {car ? <Link href={`car/?cr=${car._id}`}>{car.name}</Link> : '—'}
                     </div>
                   </div>
                   <div className="booking-detail" style={{ height: bookingDetailHeight }}>
                     <span className="booking-detail-title">{strings.DRIVER}</span>
                     <div className="booking-detail-value">
-                      <Link href={`user/?u=${(booking.driver as bookcarsTypes.User)._id}`}>{(booking.driver as bookcarsTypes.User).fullName}</Link>
+                      {driver ? <Link href={`user/?u=${driver._id}`}>{driver.fullName}</Link> : '—'}
                     </div>
                   </div>
                   <div className="booking-detail" style={{ height: bookingDetailHeight }}>
@@ -525,23 +534,25 @@ const BookingList = ({
                   </div>
                   <div className="booking-detail" style={{ height: bookingDetailHeight }}>
                     <span className="booking-detail-title">{commonStrings.PICK_UP_LOCATION}</span>
-                    <div className="booking-detail-value">{(booking.pickupLocation as bookcarsTypes.Location).name}</div>
+                    <div className="booking-detail-value">{(booking.pickupLocation as bookcarsTypes.Location | undefined)?.name || '—'}</div>
                   </div>
                   <div className="booking-detail" style={{ height: bookingDetailHeight }}>
                     <span className="booking-detail-title">{commonStrings.DROP_OFF_LOCATION}</span>
-                    <div className="booking-detail-value">{(booking.dropOffLocation as bookcarsTypes.Location).name}</div>
+                    <div className="booking-detail-value">{(booking.dropOffLocation as bookcarsTypes.Location | undefined)?.name || '—'}</div>
                   </div>
                   <div className="booking-detail" style={{ height: bookingDetailHeight }}>
                     <span className="booking-detail-title">{commonStrings.SUPPLIER}</span>
                     <div className="booking-detail-value">
-                      <div className="car-supplier">
-                        <img src={bookcarsHelper.joinURL(env.CDN_USERS, (booking.supplier as bookcarsTypes.User).avatar)} alt={(booking.supplier as bookcarsTypes.User).fullName} />
-                        <span className="car-supplier-name">{(booking.supplier as bookcarsTypes.User).fullName}</span>
-                      </div>
+                      {supplier ? (
+                        <div className="car-supplier">
+                          <img src={bookcarsHelper.joinURL(env.CDN_USERS, supplier.avatar)} alt={supplier.fullName} />
+                          <span className="car-supplier-name">{supplier.fullName}</span>
+                        </div>
+                      ) : '—'}
                     </div>
                   </div>
 
-                  {(booking.cancellation || booking.amendments || booking.collisionDamageWaiver || booking.theftProtection || booking.fullInsurance || booking.additionalDriver) && (
+                  {car && (booking.cancellation || booking.amendments || booking.collisionDamageWaiver || booking.theftProtection || booking.fullInsurance || booking.additionalDriver) && (
                     <>
                       <div className="extras">
                         <span className="extras-title">{commonStrings.OPTIONS}</span>
@@ -549,7 +560,7 @@ const BookingList = ({
                           <div className="extra">
                             <CheckIcon className="extra-icon" />
                             <span className="extra-title">{csStrings.CANCELLATION}</span>
-                            <span className="extra-text">{helper.getCancellationOption((booking.car as bookcarsTypes.Car).cancellation, language as string, true)}</span>
+                            <span className="extra-text">{helper.getCancellationOption(car.cancellation, language as string, true)}</span>
                           </div>
                         )}
 
@@ -557,7 +568,7 @@ const BookingList = ({
                           <div className="extra">
                             <CheckIcon className="extra-icon" />
                             <span className="extra-title">{csStrings.AMENDMENTS}</span>
-                            <span className="extra-text">{helper.getAmendmentsOption((booking.car as bookcarsTypes.Car).amendments, language as string, true)}</span>
+                            <span className="extra-text">{helper.getAmendmentsOption(car.amendments, language as string, true)}</span>
                           </div>
                         )}
 
@@ -565,7 +576,7 @@ const BookingList = ({
                           <div className="extra">
                             <CheckIcon className="extra-icon" />
                             <span className="extra-title">{csStrings.COLLISION_DAMAGE_WAVER}</span>
-                            <span className="extra-text">{helper.getCollisionDamageWaiverOption((booking.car as bookcarsTypes.Car).collisionDamageWaiver, days, language as string, true)}</span>
+                            <span className="extra-text">{helper.getCollisionDamageWaiverOption(car.collisionDamageWaiver, days, language as string, true)}</span>
                           </div>
                         )}
 
@@ -573,7 +584,7 @@ const BookingList = ({
                           <div className="extra">
                             <CheckIcon className="extra-icon" />
                             <span className="extra-title">{csStrings.THEFT_PROTECTION}</span>
-                            <span className="extra-text">{helper.getTheftProtectionOption((booking.car as bookcarsTypes.Car).theftProtection, days, language as string, true)}</span>
+                            <span className="extra-text">{helper.getTheftProtectionOption(car.theftProtection, days, language as string, true)}</span>
                           </div>
                         )}
 
@@ -581,7 +592,7 @@ const BookingList = ({
                           <div className="extra">
                             <CheckIcon className="extra-icon" />
                             <span className="extra-title">{csStrings.FULL_INSURANCE}</span>
-                            <span className="extra-text">{helper.getFullInsuranceOption((booking.car as bookcarsTypes.Car).fullInsurance, days, language as string, true)}</span>
+                            <span className="extra-text">{helper.getFullInsuranceOption(car.fullInsurance, days, language as string, true)}</span>
                           </div>
                         )}
 
@@ -589,7 +600,7 @@ const BookingList = ({
                           <div className="extra">
                             <CheckIcon className="extra-icon" />
                             <span className="extra-title">{csStrings.ADDITIONAL_DRIVER}</span>
-                            <span className="extra-text">{helper.getAdditionalDriverOption((booking.car as bookcarsTypes.Car).additionalDriver, days, language as string, true)}</span>
+                            <span className="extra-text">{helper.getAdditionalDriverOption(car.additionalDriver, days, language as string, true)}</span>
                           </div>
                         )}
                       </div>
