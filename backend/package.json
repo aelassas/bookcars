@@ -5,8 +5,10 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "build:packages": "cd ../packages/bookcars-types && npm i && npm run build && cd ../currency-converter && npm i && npm run build && cd ../bookcars-helper && npm i && npm run build && cd ../../backend",
+    "build:packages": "cd ../packages/bookcars-types && npm i --include=dev && npm run build && cd ../currency-converter && npm i --include=dev && npm run build && cd ../bookcars-helper && npm i --include=dev && npm run build && cd ../../backend",
     "dev": "npm run build:packages && nodemon",
+    "dev:local": "nodemon",
+    "test:evaluation": "node scripts/evaluation-smoke.cjs",
     "dev:setup": "npm run setup && nodemon",
     "build": "npm run build:packages && cross-env NODE_OPTIONS=\"--max-old-space-size=1024\" tsc --build --verbose && babel dist -d dist",
     "start": "npm run build && node --import ./dist/src/monitoring/instrument.js dist/src",
@@ -18,6 +20,7 @@
     "ncu": "ncu -u -x eslint",
     "script:db": "npm run build && node dist/scripts/db.js",
     "seed:dev": "npm run build && node dist/scripts/seed-dev.js",
+    "seed:fyp-demo": "node seed-pakistan-operations.cjs",
     "clean:dev": "npm run build && node dist/scripts/clean-dev.js"
   },
   "keywords": [],
@@ -39,6 +42,7 @@
     "i18n-js": "^4.5.4",
     "ioredis": "^6.0.0",
     "jose": "^6.2.15",
+    "mongodb-memory-server": "^11.4.0",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
     "nanoid": "^6.0.2",

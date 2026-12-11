@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Button } from '@mui/material'
+import { Button, useMediaQuery } from '@mui/material'
 import { Tune as FiltersIcon } from '@mui/icons-material'
 import * as bookcarsTypes from ':bookcars-types'
 import * as bookcarsHelper from ':bookcars-helper'
@@ -29,15 +29,19 @@ import Map from '@/components/Map'
 // import Progress from '@/components/Progress'
 import ViewOnMapButton from '@/components/ViewOnMapButton'
 import MapDialog from '@/components/MapDialog'
+import HubSelect, { HubPills } from '@/components/HubSelect'
+import { ALL_PAKISTAN_HUBS, ALL_PAKISTAN_HUBS_ID, DEFAULT_HUB_NAME, findHubByName } from '@/utils/hubs'
 
 import '@/assets/css/search.css'
 
 const Search = () => {
   const location = useLocation()
+  const inlineMap = useMediaQuery('(min-width: 1281px)')
 
   const [visible, setVisible] = useState(false)
   const [noMatch, setNoMatch] = useState(false)
   const [pickupLocation, setPickupLocation] = useState<bookcarsTypes.Location>()
+  const [pickupCoordinates, setPickupCoordinates] = useState<{ latitude: number; longitude: number }>()
   const [dropOffLocation, setDropOffLocation] = useState<bookcarsTypes.Location>()
   const [from, setFrom] = useState<Date>()
   const [to, setTo] = useState<Date>()
@@ -59,6 +63,9 @@ const Search = () => {
   const [openMapDialog, setOpenMapDialog] = useState(false)
   // const [distance, setDistance] = useState('')
   const [showFilters, setShowFilters] = useState(false)
+  const [hubLocations, setHubLocations] = useState<bookcarsTypes.Location[]>([])
+  const [searchedPlace, setSearchedPlace] = useState('')
+  const [showMapPane, setShowMapPane] = useState(true)
   // const [loadingPage, setLoadingPage] = useState(true)
 
   useEffect(() => {
@@ -73,6 +80,7 @@ const Search = () => {
     }
 
     fetchSuppliers()
+    LocationService.getLocationsWithPosition().then(setHubLocations).catch(() => setHubLocations([]))
   }, [])
 
   useEffect(() => {
@@ -80,6 +88,8 @@ const Search = () => {
       if (pickupLocation) {
         const payload: bookcarsTypes.GetCarsPayload = {
           pickupLocation: pickupLocation._id,
+          pickupLatitude: pickupCoordinates?.latitude,
+          pickupLongitude: pickupCoordinates?.longitude,
           carSpecs,
           carType,
           gearbox,
@@ -101,7 +111,7 @@ const Search = () => {
     if (from && to) {
       updateSuppliers()
     }
-  }, [pickupLocation, carSpecs, carType, gearbox, mileage, fuelPolicy, deposit, ranges, multimedia, rating, seats, from, to])
+  }, [pickupLocation, pickupCoordinates, carSpecs, carType, gearbox, mileage, fuelPolicy, deposit, ranges, multimedia, rating, seats, from, to])
 
   const handleCarFilterSubmit = async (filter: bookcarsTypes.CarFilter) => {
     if (suppliers.length < allSuppliers.length) {
@@ -110,6 +120,9 @@ const Search = () => {
     }
 
     setPickupLocation(filter.pickupLocation)
+    if (filter.pickupLocation._id !== pickupLocation?._id) {
+      setPickupCoordinates(undefined)
+    }
     setDropOffLocation(filter.dropOffLocation)
     setFrom(filter.from)
     setTo(filter.to)
@@ -117,6 +130,28 @@ const Search = () => {
 
   const handleSupplierFilterChange = (newSuppliers: string[]) => {
     setSupplierIds(newSuppliers)
+  }
+
+  const handleHubSelect = async (hubId: string, hub?: bookcarsTypes.Location) => {
+    setSupplierIds(allSuppliersIds)
+    setPickupCoordinates(undefined)
+    setSearchedPlace('')
+
+    if (!hubId) {
+      setPickupLocation(ALL_PAKISTAN_HUBS)
+      setDropOffLocation(ALL_PAKISTAN_HUBS)
+      return
+    }
+
+    const location = hub || (await LocationService.getLocation(hubId))
+    if (!location) {
+      return
+    }
+
+    setPickupLocation(location)
+    if (!dropOffLocation || dropOffLocation._id === pickupLocation?._id) {
+      setDropOffLocation(location)
+    }
   }
 
   const handleRatingFilterChange = (value: number) => {
@@ -160,48 +195,69 @@ const Search = () => {
   }
 
   const onLoad = async (user?: bookcarsTypes.User) => {
-    const { state } = location
+    let state = location.state
+
     if (!state) {
-      setNoMatch(true)
-      return
+      // Direct visits open on the Islamabad hub with tomorrow → +3 days.
+      const hubs = await LocationService.getLocationsWithPosition()
+      const defaultHub = findHubByName(hubs, DEFAULT_HUB_NAME) || hubs[0]
+      const start = new Date()
+      start.setDate(start.getDate() + 1)
+      start.setHours(10, 0, 0, 0)
+      const end = new Date(start)
+      end.setDate(end.getDate() + 3)
+      state = {
+        pickupLocationId: defaultHub?._id || ALL_PAKISTAN_HUBS_ID,
+        dropOffLocationId: defaultHub?._id || ALL_PAKISTAN_HUBS_ID,
+        from: start,
+        to: end,
+      }
     }
 
     const { pickupLocationId } = state
     const { dropOffLocationId } = state
+    const { pickupCoordinates: _pickupCoordinates, pickupPlace } = state
     const { from: _from } = state
     const { to: _to } = state
 
-    if (!pickupLocationId || !dropOffLocationId || !_from || !_to) {
+    if (!_from || !_to) {
       setLoading(false)
       setNoMatch(true)
       return
     }
 
-    let _pickupLocation
-    let _dropOffLocation
+    let _pickupLocation: bookcarsTypes.Location = ALL_PAKISTAN_HUBS
+    let _dropOffLocation: bookcarsTypes.Location = ALL_PAKISTAN_HUBS
     try {
-      _pickupLocation = await LocationService.getLocation(pickupLocationId)
+      if (pickupLocationId) {
+        const resolvedPickup = await LocationService.getLocation(pickupLocationId)
 
-      if (!_pickupLocation) {
-        setLoading(false)
-        setNoMatch(true)
-        return
-      }
+        if (!resolvedPickup) {
+          setLoading(false)
+          setNoMatch(true)
+          return
+        }
 
-      if (dropOffLocationId !== pickupLocationId) {
-        _dropOffLocation = await LocationService.getLocation(dropOffLocationId)
-      } else {
-        _dropOffLocation = _pickupLocation
-      }
+        _pickupLocation = resolvedPickup
 
-      if (!_dropOffLocation) {
-        setLoading(false)
-        setNoMatch(true)
-        return
+        if (dropOffLocationId && dropOffLocationId !== pickupLocationId) {
+          const resolvedDropOff = await LocationService.getLocation(dropOffLocationId)
+          if (!resolvedDropOff) {
+            setLoading(false)
+            setNoMatch(true)
+            return
+          }
+          _dropOffLocation = resolvedDropOff
+        } else {
+          _dropOffLocation = resolvedPickup
+        }
       }
 
       const payload: bookcarsTypes.GetCarsPayload = {
         pickupLocation: _pickupLocation._id,
+        pickupLatitude: _pickupCoordinates?.latitude,
+        pickupLongitude: _pickupCoordinates?.longitude,
+        pickupLabel: pickupPlace,
         carSpecs,
         carType,
         gearbox,
@@ -219,9 +275,11 @@ const Search = () => {
       const _supplierIds = bookcarsHelper.flattenSuppliers(_suppliers)
 
       setPickupLocation(_pickupLocation)
+      setPickupCoordinates(_pickupCoordinates)
       setDropOffLocation(_dropOffLocation)
-      setFrom(_from)
-      setTo(_to)
+      setSearchedPlace(pickupPlace || '')
+      setFrom(new Date(_from))
+      setTo(new Date(_to))
       setSuppliers(_suppliers)
       setSupplierIds(_supplierIds)
 
@@ -244,31 +302,33 @@ const Search = () => {
       }
     } catch (err) {
       helper.error(err)
+      setLoading(false)
+      setNoMatch(true)
     }
   }
+
+  const isFallbackHub = Boolean(
+    (searchedPlace && pickupLocation && !(pickupLocation.name || '').toLowerCase().includes(searchedPlace.toLowerCase().trim()))
+  )
 
   return (
     <>
       <Layout onLoad={onLoad} strict={false}>
         {visible && supplierIds && pickupLocation && dropOffLocation && from && to && (
           <div className="search">
-            <div className="col-1">
+            <div className="col-1 filter-rail">
               {!loading && (
                 <>
-                  {((pickupLocation.latitude && pickupLocation.longitude)
-                    || (pickupLocation.parkingSpots && pickupLocation.parkingSpots.length > 0)) && (
-                      <Map
-                        position={[pickupLocation.latitude || Number(pickupLocation.parkingSpots![0].latitude), pickupLocation.longitude || Number(pickupLocation.parkingSpots![0].longitude)]}
-                        initialZoom={10}
-                        locations={[pickupLocation]}
-                        parkingSpots={pickupLocation.parkingSpots}
-                        className="map"
-                      >
-                        <ViewOnMapButton onClick={() => setOpenMapDialog(true)} />
-                      </Map>
-                    )}
+                  <div className="search-hub-select">
+                    <HubSelect
+                      label="Pickup hub"
+                      value={pickupLocation._id || ALL_PAKISTAN_HUBS_ID}
+                      onChange={handleHubSelect}
+                    />
+                  </div>
 
                   <CarFilter
+                    key={[pickupLocation._id, dropOffLocation._id, from.getTime(), to.getTime()].join('-')}
                     className="filter"
                     pickupLocation={pickupLocation}
                     dropOffLocation={dropOffLocation}
@@ -310,7 +370,39 @@ const Search = () => {
                 </>
               )}
             </div>
-            <div className="col-2">
+            <div className="col-2 vehicle-feed">
+              {isFallbackHub && (
+                <div className="hub-fallback-banner">
+                  <div className="hub-fallback-top">
+                    <span className="hub-fallback-badge">Available pickup point: {pickupLocation.name}</span>
+                    <span className="hub-fallback-status">Confirm route suitability</span>
+                  </div>
+                  <h3 className="hub-fallback-title">No pickup point matched your requested area</h3>
+                  <p className="hub-fallback-desc">
+                    Results use the available pickup point shown above. Contact the supplier to confirm delivery, travel distance, and mountain-route suitability before booking.
+                  </p>
+                  <div className="hub-fallback-footer">
+                    <span className="outstation-delivery-text">Delivery fees and timing require supplier confirmation.</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="search-hub-pills">
+                <HubPills value={pickupLocation._id || ALL_PAKISTAN_HUBS_ID} onChange={handleHubSelect} />
+              </div>
+
+              <div className="feed-toolbar">
+                <span className="feed-meta">Showing available listings with PKR pricing</span>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  className="toggle-map-btn"
+                  onClick={() => inlineMap ? setShowMapPane((prev) => !prev) : setOpenMapDialog(true)}
+                >
+                  {inlineMap && showMapPane ? 'Hide map' : 'View hub map'}
+                </Button>
+              </div>
+
               <CarList
                 carSpecs={carSpecs}
                 suppliers={supplierIds}
@@ -320,8 +412,9 @@ const Search = () => {
                 fuelPolicy={fuelPolicy}
                 deposit={deposit}
                 pickupLocation={pickupLocation._id}
+                pickupCoordinates={pickupCoordinates}
+                pickupLocationName={pickupLocation.name}
                 dropOffLocation={dropOffLocation._id}
-                // pickupLocationName={pickupLocation.name}
                 loading={loading}
                 from={from}
                 to={to}
@@ -329,13 +422,62 @@ const Search = () => {
                 multimedia={multimedia}
                 rating={rating}
                 seats={seats}
-                // distance={distance}
-                // onLoad={() => setLoadingPage(false)}
                 hideSupplier={env.HIDE_SUPPLIERS}
-                // includeAlreadyBookedCars
-                includeComingSoonCars
+                rentalMode={location.state?.rentalMode}
+                nearbyHubs={hubLocations
+                  .filter((hub) => hub.name && hub._id !== pickupLocation._id && hub.latitude != null && hub.longitude != null
+                    && pickupLocation.latitude != null && pickupLocation.longitude != null)
+                  .map((hub) => ({ hub, distance: bookcarsHelper.distance(pickupLocation.latitude!, pickupLocation.longitude!, hub.latitude!, hub.longitude!, 'K') }))
+                  .sort((a, b) => a.distance - b.distance)
+                  .slice(0, 3)
+                  .map(({ hub }) => hub)}
+                onDateChange={(newFrom, newTo) => {
+                  setSupplierIds(allSuppliersIds)
+                  setFrom(newFrom)
+                  setTo(newTo)
+                }}
+                onHubChange={(hub) => {
+                  if (pickupLocation._id === dropOffLocation._id) {
+setDropOffLocation(hub)
+}
+                  setPickupLocation(hub)
+                  setPickupCoordinates(undefined)
+                  setSearchedPlace('')
+                  setSupplierIds(allSuppliersIds)
+                }}
               />
             </div>
+
+            {inlineMap && showMapPane && (
+              <div className="col-3 map-pane">
+                <div className="map-pane-header">
+                  <span className="map-pane-title">Pickup hub map</span>
+                  <button
+                    type="button"
+                    className="map-pane-close"
+                    onClick={() => setShowMapPane(false)}
+                    title="Close Map Pane"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {((pickupLocation.latitude && pickupLocation.longitude)
+                  || (pickupLocation.parkingSpots && pickupLocation.parkingSpots.length > 0)) && (
+                    <Map
+                      position={[
+                        pickupLocation.latitude || Number(pickupLocation.parkingSpots![0].latitude),
+                        pickupLocation.longitude || Number(pickupLocation.parkingSpots![0].longitude),
+                      ]}
+                      initialZoom={10}
+                      locations={[pickupLocation]}
+                      parkingSpots={pickupLocation.parkingSpots}
+                      className="search-pane-map"
+                    >
+                      <ViewOnMapButton onClick={() => setOpenMapDialog(true)} />
+                    </Map>
+                  )}
+              </div>
+            )}
           </div>
         )}
 
@@ -347,8 +489,6 @@ const Search = () => {
 
         {noMatch && <NoMatch hideHeader />}
       </Layout>
-
-      {/* {loadingPage && !noMatch && <Progress />} */}
     </>
   )
 }

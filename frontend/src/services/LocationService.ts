@@ -55,3 +55,8 @@ export const getLocationId = (name: string, language: string): Promise<{ status:
       `/api/location-id/${encodeURIComponent(name)}/${language}`
     )
     .then((res) => ({ status: res.status, data: res.data }))
+
+export const resolvePlace = (query: string): Promise<{ name: string; latitude: number; longitude: number }> =>
+  axiosInstance
+    .get('/api/location/resolve-place', { params: { q: query } })
+    .then((res) => res.data)

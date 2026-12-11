@@ -195,7 +195,7 @@ const Car = () => {
                 />
                 <div className="car-supplier">
                   <span className="car-supplier-logo">
-                    <img src={bookcarsHelper.joinURL(env.CDN_USERS, car.supplier.avatar)} alt={car.supplier.fullName} />
+                    <img src={helper.getUserAvatarUrl(car.supplier.avatar)} alt={car.supplier.fullName} />
                   </span>
                   <span className="car-supplier-info">{car.supplier.fullName}</span>
                 </div>
@@ -338,6 +338,12 @@ const Car = () => {
               <section className="buttons action">
                 <Button variant="contained" className="btn-primary btn-margin btn-margin-bottom" size="small" onClick={() => navigate(`/update-car?cr=${car._id}`)}>
                   {commonStrings.UPDATE}
+                </Button>
+                <Button variant="outlined" className="btn-margin btn-margin-bottom" size="small" onClick={() => navigate(`/maintenance?cr=${car._id}`)}>
+                  Maintenance
+                </Button>
+                <Button variant="outlined" className="btn-margin btn-margin-bottom" size="small" onClick={() => navigate(`/vehicle-documents?cr=${car._id}`)}>
+                  Documents
                 </Button>
                 <Button variant="contained" className="btn-margin-bottom" color="error" size="small" onClick={handleDelete}>
                   {commonStrings.DELETE}

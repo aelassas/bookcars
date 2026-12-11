@@ -7,6 +7,12 @@ import * as env from './config/env.config'
 import * as databaseHelper from './utils/databaseHelper'
 import app from './app'
 import * as logger from './utils/logger'
+import { warmBookingIntakeProvider } from './ai/bookingIntakeProvider'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import mongoose from 'mongoose'
+
+const execFileAsync = promisify(execFile)
 
 /**
  * Creates and returns an HTTP or HTTPS server based on environment configuration.
@@ -49,11 +55,25 @@ const start = async (): Promise<void> => {
       process.exit(1)
     }
 
+    if (env.FYP_DEMO_MODE) {
+      const carCount = await mongoose.connection.collection('Car').countDocuments()
+      if (carCount === 0) {
+        logger.info('FYP demo mode: Car collection is empty. Running Pakistani demo seeder.')
+        await execFileAsync(process.execPath, ['seed-pakistan-operations.cjs'], {
+          cwd: process.cwd(),
+          env: process.env,
+          timeout: 120_000,
+        })
+        logger.info('FYP demo seeder completed.')
+      }
+    }
+
     const protocol = env.HTTPS ? 'HTTPS' : 'HTTP'
     const server = await createServer()
 
     server.listen(env.PORT, () => {
       logger.info(`${protocol} server is running on port ${env.PORT}`)
+      void warmBookingIntakeProvider()
     })
 
     const shutdown = async (signal: string): Promise<void> => {

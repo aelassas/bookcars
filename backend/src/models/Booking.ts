@@ -41,6 +41,8 @@ const bookingSchema = new Schema<env.Booking>(
       type: Date,
       required: [true, "can't be blank"],
     },
+    lifecycleStatus: { type: String, enum: ['PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'], default: 'PENDING_PAYMENT', index: true },
+    seedKey: { type: String, unique: true, sparse: true },
     status: {
       type: String,
       enum: [
@@ -94,6 +96,12 @@ const bookingSchema = new Schema<env.Booking>(
       type: String,
       index: true,
     },
+    paymentReference: { type: String, trim: true, maxlength: 100 },
+    paymentProof: { type: String, trim: true },
+    paymentVerificationStatus: {
+      type: String,
+      enum: ['pending', 'verified', 'rejected'],
+    },
     paymentIntentId: {
       type: String,
       unique: true,
@@ -113,6 +121,53 @@ const bookingSchema = new Schema<env.Booking>(
     paypalOrderId: {
       type: String,
     },
+    paymentMethod: { type: String, enum: [...Object.values(bookcarsTypes.RentalPaymentMethod), 'payLater', 'stripe', 'payPal', 'jazzCash', 'easypaisa'] },
+    rentalMode: {
+      type: String,
+      enum: Object.values(bookcarsTypes.RentalMode),
+      required: true,
+      default: bookcarsTypes.RentalMode.WithDriver,
+      index: true,
+    },
+    tripScope: {
+      type: String,
+      enum: Object.values(bookcarsTypes.TripScope),
+      default: bookcarsTypes.TripScope.IntraCity,
+      index: true,
+    },
+    destinationRegion: { type: String, trim: true },
+    priceBreakdown: {
+      baseRentPkr: { type: Number, min: 0, default: 0 },
+      driverAllowancePkr: { type: Number, min: 0, default: 0 },
+      outOfCitySurchargePkr: { type: Number, min: 0, default: 0 },
+      securityDepositPkr: { type: Number, min: 0, default: 0 },
+      totalPayablePkr: { type: Number, min: 0, default: 0 },
+    },
+    paymentStatus: {
+      type: String,
+      enum: Object.values(bookcarsTypes.RentalPaymentStatus),
+      default: bookcarsTypes.RentalPaymentStatus.PendingPayment,
+      index: true,
+    },
+    paymentState: { type: String, enum: ['PENDING_PAYMENT', 'PROCESSING', 'CONFIRMED', 'FAILED'], default: 'PENDING_PAYMENT', index: true },
+    transactionRef: { type: String, trim: true, unique: true, sparse: true },
+    handoverChecklist: {
+      completedAt: Date,
+      odometerStart: { type: Number, min: 0 },
+      fuelLevel: { type: String, trim: true },
+      spareTirePresent: Boolean,
+      exteriorNotes: { type: String, trim: true },
+      verifiedBySupplier: { type: Boolean, default: false },
+    },
+    demoPaymentAttempts: [{
+      reference: { type: String, required: true },
+      idempotencyKey: { type: String, required: true },
+      outcome: { type: String, required: true, enum: ['success', 'failed', 'cancelled'] },
+      paymentMethod: { type: String, enum: Object.values(bookcarsTypes.RentalPaymentMethod) },
+      amount: { type: Number, required: true, min: 0 },
+      currency: { type: String, required: true },
+      createdAt: { type: Date, required: true },
+    }],
     expireAt: {
       //
       // Bookings created from checkout with Stripe are temporary and
@@ -129,8 +184,12 @@ const bookingSchema = new Schema<env.Booking>(
   },
 )
 
-// Common filter for every query
-bookingSchema.index({ 'supplier._id': 1, status: 1, expireAt: 1 })
+// Common operational queries
+bookingSchema.index({ supplier: 1, status: 1, expireAt: 1 })
+bookingSchema.index({ customer: 1, status: 1 })
+bookingSchema.index({ driver: 1, status: 1 })
+bookingSchema.index({ car: 1, from: 1, to: 1 })
+bookingSchema.index({ status: 1, paymentState: 1 })
 
 // Optional filters (can combine with the above depending on frequency)
 bookingSchema.index({ 'driver._id': 1 })

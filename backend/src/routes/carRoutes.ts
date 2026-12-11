@@ -16,9 +16,11 @@ routes.route(routeNames.createImage).post([authJwt.verifyToken, authJwt.authSupp
 routes.route(routeNames.updateImage).post([authJwt.verifyToken, authJwt.authSupplier, multer({ storage: multer.memoryStorage() }).single('image')], carController.updateImage)
 routes.route(routeNames.deleteImage).post(authJwt.verifyToken, authJwt.authSupplier, carController.deleteImage)
 routes.route(routeNames.deleteTempImage).post(authJwt.verifyToken, authJwt.authSupplier, carController.deleteTempImage)
-routes.route(routeNames.getCar).get(carController.getCar)
+routes.route(routeNames.getCar).get(authJwt.verifyTokenOptional, carController.getCar)
+routes.patch('/api/cars/:id/review', authJwt.verifyToken, authJwt.authAdmin, carController.reviewListing)
 routes.route(routeNames.getCars).post(authJwt.verifyToken, authJwt.authSupplier, carController.getCars)
 routes.route(routeNames.getBookingCars).post(authJwt.verifyToken, authJwt.authSupplier, carController.getBookingCars)
 routes.route(routeNames.getFrontendCars).post(carController.getFrontendCars)
+routes.route(routeNames.nearbyAvailability).post(carController.getNearbyAvailability)
 
 export default routes

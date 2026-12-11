@@ -17,7 +17,7 @@ import DateBasedPrice from '../models/DateBasedPrice'
 import * as helper from '../utils/helper'
 import * as logger from '../utils/logger'
 import { BOOKING_RESERVATION_STATUSES } from '../utils/bookingReservationHelper'
-import Location from '../models/Location'
+import { getPickupLocationIds } from '../utils/searchLocation'
 
 /**
  * Restricted supplier fields. Only admins can update these fields.
@@ -322,7 +322,6 @@ export const getSuppliers = async (req: Request, res: Response) => {
         {
           $match: {
             type: bookcarsTypes.UserType.Supplier,
-            avatar: { $ne: null },
             fullName: { $regex: keyword, $options: options },
           },
         },
@@ -388,7 +387,14 @@ export const getAllSuppliers = async (req: Request, res: Response) => {
   try {
     let data = await User.aggregate(
       [
-        { $match: { type: bookcarsTypes.UserType.Supplier, avatar: { $ne: null } } },
+        {
+          $match: {
+            type: bookcarsTypes.UserType.Supplier,
+            active: true,
+            verified: true,
+            blacklisted: false,
+          },
+        },
         { $sort: { fullName: 1, _id: 1 } },
       ],
       { collation: { locale: env.DEFAULT_LANGUAGE, strength: 2 } },
@@ -417,7 +423,7 @@ export const getAllSuppliers = async (req: Request, res: Response) => {
 export const getFrontendSuppliers = async (req: Request, res: Response) => {
   try {
     const { body }: { body: bookcarsTypes.GetCarsPayload } = req
-    const pickupLocation = new mongoose.Types.ObjectId(body.pickupLocation)
+    const locationIds = await getPickupLocationIds(body)
     const {
       carType,
       gearbox,
@@ -441,23 +447,16 @@ export const getFrontendSuppliers = async (req: Request, res: Response) => {
       throw new Error('to date is required')
     }
 
-    // Include pickupLocation and child locations in search results
-    const locIds = await Location.find({
-      $or: [
-        { _id: pickupLocation },
-        { parentLocation: pickupLocation },
-      ],
-    }).select('_id').lean()
-
-    const locationIds = locIds.map((loc) => loc._id)
-
     const $match: mongoose.QueryFilter<bookcarsTypes.Car> = {
       $and: [
-        // { locations: pickupLocation },
-        { locations: { $in: locationIds } },
-        { type: { $in: carType } },
-        { gearbox: { $in: gearbox } },
-        { fuelPolicy: { $in: fuelPolicy } },
+        { listingStatus: bookcarsTypes.ListingStatus.Approved },
+        // Omitted or unresolved pickup areas mean "all Pakistan", never no results.
+        ...(locationIds.length
+          ? [{ $or: [{ locations: { $in: locationIds } }, { deliveryLocations: { $in: locationIds } }] }]
+          : []),
+        ...(Array.isArray(carType) && carType.length ? [{ type: { $in: carType } }] : []),
+        ...(Array.isArray(gearbox) && gearbox.length ? [{ gearbox: { $in: gearbox } }] : []),
+        ...(Array.isArray(fuelPolicy) && fuelPolicy.length ? [{ fuelPolicy: { $in: fuelPolicy } }] : []),
         { available: true },
         { fullyBooked: { $in: [false, null] } },
       ],
@@ -475,14 +474,12 @@ export const getFrontendSuppliers = async (req: Request, res: Response) => {
       }
     }
 
-    if (mileage) {
+    // Empty selections mean "no restriction", never an impossible filter.
+    if (Array.isArray(mileage) && mileage.length > 0) {
       if (mileage.length === 1 && mileage[0] === bookcarsTypes.Mileage.Limited) {
         $match.$and!.push({ mileage: { $gt: -1 } })
       } else if (mileage.length === 1 && mileage[0] === bookcarsTypes.Mileage.Unlimited) {
         $match.$and!.push({ mileage: -1 })
-      } else if (mileage.length === 0) {
-        res.json([])
-        return
       }
     }
 
@@ -490,7 +487,7 @@ export const getFrontendSuppliers = async (req: Request, res: Response) => {
       $match.$and!.push({ deposit: { $lte: deposit } })
     }
 
-    if (ranges) {
+    if (Array.isArray(ranges) && ranges.length > 0) {
       $match.$and!.push({ range: { $in: ranges } })
     }
 
@@ -520,6 +517,21 @@ export const getFrontendSuppliers = async (req: Request, res: Response) => {
       $supplierMatch = { $or: [{ 'supplier.minimumRentalDays': { $lte: days } }, { 'supplier.minimumRentalDays': null }] }
     }
 
+    // Synthetic FYP suppliers are not real verified businesses. Expose their
+    // approved demo cars only when local demo mode is explicitly enabled.
+    const supplierVerificationFilter = process.env.NODE_ENV === 'development' && process.env.BC_ENABLE_FYP_DEMO === 'true'
+      ? {
+        $or: [
+          { verified: true },
+          {
+            verified: false,
+            fullName: { $regex: 'FYP Demo Fleet$', $options: 'i' },
+            bio: { $regex: 'Synthetic FYP demo supplier', $options: 'i' },
+          },
+        ],
+      }
+      : { verified: true }
+
     const data = await Car.aggregate(
       [
         { $match },
@@ -531,7 +543,13 @@ export const getFrontendSuppliers = async (req: Request, res: Response) => {
               {
                 $match: {
                   // $expr: { $eq: ['$_id', '$$userId'] },
-                  $and: [{ $expr: { $eq: ['$_id', '$$userId'] } }, { blacklisted: false }]
+                  $and: [
+                    { $expr: { $eq: ['$_id', '$$userId'] } },
+                    { type: bookcarsTypes.UserType.Supplier },
+                    { active: true },
+                    supplierVerificationFilter,
+                    { blacklisted: false },
+                  ]
                 },
               },
             ],
@@ -659,6 +677,26 @@ export const getFrontendSuppliers = async (req: Request, res: Response) => {
       ],
       { collation: { locale: env.DEFAULT_LANGUAGE, strength: 2 } },
     )
+
+    if (data.length === 0) {
+      // Mirror the hub-delivery fallback of the car search so the page can still list vehicles.
+      const fallbackSupplierIds = await Car.distinct('supplier', {
+        listingStatus: bookcarsTypes.ListingStatus.Approved,
+        available: true,
+        fullyBooked: { $in: [false, null] },
+      })
+      if (fallbackSupplierIds.length > 0) {
+        const fallbackSuppliers = await User.find({
+          _id: { $in: fallbackSupplierIds },
+          type: bookcarsTypes.UserType.Supplier,
+          active: true,
+          blacklisted: false,
+        }).select('_id fullName avatar').lean()
+        res.json(fallbackSuppliers.map(({ _id, fullName, avatar }) => ({ _id, fullName, avatar })))
+        return
+      }
+    }
+
     res.json(data)
   } catch (err) {
     logger.error(`[supplier.getFrontendSuppliers] ${i18n.t('ERROR')}`, err)

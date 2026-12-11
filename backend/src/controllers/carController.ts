@@ -18,7 +18,7 @@ import User from '../models/User'
 import Notification from '../models/Notification'
 import NotificationCounter from '../models/NotificationCounter'
 import * as mailHelper from '../utils/mailHelper'
-import Location from '../models/Location'
+import { getHubDeliveryName, getPickupLocationIds, isNorthernDestination } from '../utils/searchLocation'
 
 /**
  * Create a Car.
@@ -52,6 +52,15 @@ export const create = async (req: Request, res: Response) => {
 
     // date based price
     const { dateBasedPrices, ...carFields } = body
+    const isAdmin = req.user?.type === bookcarsTypes.UserType.Admin
+    const requestedStatus = (body as bookcarsTypes.CreateCarPayload & { listingStatus?: bookcarsTypes.ListingStatus }).listingStatus
+    const listingStatus = isAdmin && requestedStatus && Object.values(bookcarsTypes.ListingStatus).includes(requestedStatus)
+      ? requestedStatus
+      : isAdmin
+        ? bookcarsTypes.ListingStatus.Approved
+        : bookcarsTypes.ListingStatus.PendingReview
+    // Supplier identity and review state are server-owned, never body-controlled.
+    carFields.supplier = isAdmin ? carFields.supplier : req.user!._id
     const dateBasedPriceIds: string[] = []
     if (body.isDateBasedPrice) {
       for (const dateBasePrice of dateBasedPrices) {
@@ -61,7 +70,7 @@ export const create = async (req: Request, res: Response) => {
       }
     }
 
-    const car = new Car({ ...carFields, dateBasedPrices: dateBasedPriceIds })
+    const car = new Car({ ...carFields, listingStatus, dateBasedPrices: dateBasedPriceIds })
     await car.save()
 
     // --------- image ---------
@@ -211,6 +220,13 @@ export const update = async (req: Request, res: Response) => {
         logger.error(`[car.update] Unauthorized attempt to update car ${car._id} by user ${sessionUserId}`)
         res.status(403).send('Forbidden: You cannot update this car')
         return
+      }
+      if (sessionUser.type === bookcarsTypes.UserType.Supplier) {
+        // Any supplier edit invalidates the previous compliance review.
+        car.listingStatus = bookcarsTypes.ListingStatus.PendingReview
+        car.complianceNotes = undefined
+        car.reviewedBy = undefined
+        car.reviewedAt = undefined
       }
       // end of security check
 
@@ -688,6 +704,14 @@ export const getCar = async (req: Request, res: Response) => {
       .lean()
 
     if (car) {
+      if (car.listingStatus !== bookcarsTypes.ListingStatus.Approved) {
+        const isOwner = req.user?.type === bookcarsTypes.UserType.Supplier && String(car.supplier._id) === req.user._id
+        const isAdmin = req.user?.type === bookcarsTypes.UserType.Admin
+        if (!isOwner && !isAdmin) {
+          res.sendStatus(404)
+          return
+        }
+      }
       const {
         _id,
         fullName,
@@ -734,7 +758,9 @@ export const getCars = async (req: Request, res: Response) => {
     const { body }: { body: bookcarsTypes.GetCarsPayload } = req
     const page = Number.parseInt(req.params.page as string, 10)
     const size = Number.parseInt(req.params.size as string, 10)
-    const suppliers = body.suppliers!.map((id) => new mongoose.Types.ObjectId(id))
+    const suppliers = req.user?.type === bookcarsTypes.UserType.Supplier
+      ? [new mongoose.Types.ObjectId(req.user._id)]
+      : body.suppliers!.map((id) => new mongoose.Types.ObjectId(id))
     const {
       carType,
       gearbox,
@@ -951,6 +977,10 @@ export const getCars = async (req: Request, res: Response) => {
 export const getBookingCars = async (req: Request, res: Response) => {
   try {
     const { body }: { body: bookcarsTypes.GetBookingCarsPayload } = req
+    if (req.user?.type === bookcarsTypes.UserType.Supplier && body.supplier !== req.user._id) {
+      res.sendStatus(403)
+      return
+    }
     const supplier = new mongoose.Types.ObjectId(body.supplier)
     const pickupLocation = new mongoose.Types.ObjectId(body.pickupLocation)
     const keyword = escapeStringRegexp(String(req.query.s || ''))
@@ -978,6 +1008,7 @@ export const getBookingCars = async (req: Request, res: Response) => {
         {
           $match: {
             $and: [
+              { listingStatus: bookcarsTypes.ListingStatus.Approved },
               { 'supplier._id': supplier },
               { locations: pickupLocation },
               { available: true }, { name: { $regex: keyword, $options: options } },
@@ -1017,8 +1048,14 @@ export const getFrontendCars = async (req: Request, res: Response) => {
     const { body }: { body: bookcarsTypes.GetCarsPayload } = req
     const page = Number.parseInt(req.params.page as string, 10)
     const size = Number.parseInt(req.params.size as string, 10)
-    const suppliers = body.suppliers!.map((id) => new mongoose.Types.ObjectId(id as string))
-    const pickupLocation = new mongoose.Types.ObjectId(body.pickupLocation as string)
+    let suppliers = (body.suppliers?.length ? body.suppliers : []).map((id) => new mongoose.Types.ObjectId(id as string))
+    if (suppliers.length === 0) {
+      const activeSuppliers = await User.find({ type: bookcarsTypes.UserType.Supplier, active: true, blacklisted: false }).select('_id').lean()
+      suppliers = activeSuppliers.map((supplier) => supplier._id)
+    }
+    const locationIds = await getPickupLocationIds(body)
+    const pickupLabel = String((body as any).pickupLabel || (body as any).pickupLocationName || '')
+    const northernDestination = await isNorthernDestination(pickupLabel, locationIds)
     const {
       carType,
       gearbox,
@@ -1044,26 +1081,24 @@ export const getFrontendCars = async (req: Request, res: Response) => {
       throw new Error('to date is required')
     }
 
-    // Include pickupLocation and child locations in search results
-    const locIds = await Location.find({
-      $or: [
-        { _id: pickupLocation },
-        { parentLocation: pickupLocation },
-      ],
-    }).select('_id').lean()
-
-    const locationIds = locIds.map((loc) => loc._id)
-
     const $match: mongoose.QueryFilter<bookcarsTypes.Car> = {
       $and: [
+        { listingStatus: bookcarsTypes.ListingStatus.Approved },
         { supplier: { $in: suppliers } },
-        // { locations: pickupLocation },
-        { locations: { $in: locationIds } },
-        { type: { $in: carType } },
-        { gearbox: { $in: gearbox } },
+        ...(northernDestination ? [{ terrainCapability: bookcarsTypes.TerrainCapability.NorthernMountains }] : []),
+        ...(locationIds.length ? [{ $or: [{ locations: { $in: locationIds } }, { deliveryLocations: { $in: locationIds } }] }] : []),
+        ...(body.rentalMode === bookcarsTypes.RentalMode.SelfDrive ? [{ selfDriveAvailable: true }] : body.rentalMode === bookcarsTypes.RentalMode.WithDriver ? [{ withDriverAvailable: true }] : []),
         { available: true },
         { fullyBooked: { $in: [false, null] } },
       ],
+    }
+
+    if (Array.isArray(carType) && carType.length > 0) {
+      $match.$and!.push({ type: { $in: carType } })
+    }
+
+    if (Array.isArray(gearbox) && gearbox.length > 0) {
+      $match.$and!.push({ gearbox: { $in: gearbox } })
     }
 
     if (!includeAlreadyBookedCars) {
@@ -1074,7 +1109,7 @@ export const getFrontendCars = async (req: Request, res: Response) => {
       $match.$and!.push({ $or: [{ comingSoon: false }, { comingSoon: null }] })
     }
 
-    if (fuelPolicy) {
+    if (Array.isArray(fuelPolicy) && fuelPolicy.length > 0) {
       $match.$and!.push({ fuelPolicy: { $in: fuelPolicy } })
     }
 
@@ -1090,14 +1125,12 @@ export const getFrontendCars = async (req: Request, res: Response) => {
       }
     }
 
-    if (mileage) {
+    // Empty selections mean "no restriction", never an impossible filter.
+    if (Array.isArray(mileage) && mileage.length > 0) {
       if (mileage.length === 1 && mileage[0] === bookcarsTypes.Mileage.Limited) {
         $match.$and!.push({ mileage: { $gt: -1 } })
       } else if (mileage.length === 1 && mileage[0] === bookcarsTypes.Mileage.Unlimited) {
         $match.$and!.push({ mileage: -1 })
-      } else if (mileage.length === 0) {
-        res.json([{ resultData: [], pageInfo: [] }])
-        return
       }
     }
 
@@ -1105,7 +1138,7 @@ export const getFrontendCars = async (req: Request, res: Response) => {
       $match.$and!.push({ deposit: { $lte: deposit } })
     }
 
-    if (ranges) {
+    if (Array.isArray(ranges) && ranges.length > 0) {
       $match.$and!.push({ range: { $in: ranges } })
     }
 
@@ -1135,9 +1168,24 @@ export const getFrontendCars = async (req: Request, res: Response) => {
       $supplierMatch = { $or: [{ 'supplier.minimumRentalDays': { $lte: days } }, { 'supplier.minimumRentalDays': null }] }
     }
 
-    const data = await Car.aggregate(
-      [
-        { $match },
+    // FYP sample suppliers are deliberately unverified because they are synthetic.
+    // Show their clearly labelled listings only in explicit local demo mode; never
+    // relax supplier verification in production or ordinary development runs.
+    const supplierVerificationFilter = process.env.NODE_ENV === 'development' && process.env.BC_ENABLE_FYP_DEMO === 'true'
+      ? {
+        $or: [
+          { verified: true },
+          {
+            verified: false,
+            fullName: { $regex: 'FYP Demo Fleet$', $options: 'i' },
+            bio: { $regex: 'Synthetic FYP demo supplier', $options: 'i' },
+          },
+        ],
+      }
+      : { verified: true }
+
+    const buildPipeline = (match: mongoose.QueryFilter<bookcarsTypes.Car>): mongoose.PipelineStage[] => [
+        { $match: match },
         {
           $lookup: {
             from: 'User',
@@ -1146,7 +1194,13 @@ export const getFrontendCars = async (req: Request, res: Response) => {
               {
                 $match: {
                   // $expr: { $eq: ['$_id', '$$userId'] },
-                  $and: [{ $expr: { $eq: ['$_id', '$$userId'] } }, { blacklisted: false }]
+                  $and: [
+                    { $expr: { $eq: ['$_id', '$$userId'] } },
+                    { type: bookcarsTypes.UserType.Supplier },
+                    { active: true },
+                    supplierVerificationFilter,
+                    { blacklisted: false },
+                  ]
                 },
               },
               {
@@ -1155,6 +1209,7 @@ export const getFrontendCars = async (req: Request, res: Response) => {
                   fullName: 1,
                   avatar: 1,
                   priceChangeRate: 1,
+                  location: 1,
                 },
               }
             ],
@@ -1168,7 +1223,7 @@ export const getFrontendCars = async (req: Request, res: Response) => {
         {
           $lookup: {
             from: 'DateBasedPrice',
-            let: { dateBasedPrices: '$dateBasedPrices' },
+            let: { dateBasedPrices: { $ifNull: ['$dateBasedPrices', []] } },
             pipeline: [
               {
                 $match: {
@@ -1333,13 +1388,108 @@ export const getFrontendCars = async (req: Request, res: Response) => {
         //     ],
         //   },
         // },
-      ],
-      { collation: { locale: env.DEFAULT_LANGUAGE, strength: 2 } },
-    )
+    ]
+
+    let data = await Car.aggregate(buildPipeline($match), { collation: { locale: env.DEFAULT_LANGUAGE, strength: 2 } })
+
+    const hubDeliveryBadge = `Available via ${await getHubDeliveryName(locationIds)} Hub Delivery`
+
+    if (Array.isArray(data) && data[0]?.resultData) {
+      data[0].resultData = data[0].resultData.map((car: any) => {
+        const local = !locationIds.length
+          || car.locations?.some((id: mongoose.Types.ObjectId) => locationIds.some((requested) => requested.equals(id)))
+        if (!local) {
+          car.hubDeliveryBadge = hubDeliveryBadge
+        }
+        return car
+      })
+    }
+
+    // Zero exact local matches (remote northern destinations, empty cities) must never
+    // dead-end the search: offer eligible hub-delivery vehicles and label the cards.
+    const exactPageInfo = Array.isArray(data) && Array.isArray(data[0]?.pageInfo) ? data[0].pageInfo : []
+    const exactTotalRecords = exactPageInfo.length > 0 ? exactPageInfo[0].totalRecords : 0
+    if (exactTotalRecords === 0) {
+      const fallbackMatch: mongoose.QueryFilter<bookcarsTypes.Car> = {
+        $and: [
+          { listingStatus: bookcarsTypes.ListingStatus.Approved },
+          { supplier: { $in: suppliers } },
+          {
+            terrainCapability: {
+              $in: northernDestination
+                ? [bookcarsTypes.TerrainCapability.NorthernMountains]
+                : [bookcarsTypes.TerrainCapability.NorthernMountains, bookcarsTypes.TerrainCapability.HighwayIntercity],
+            },
+          },
+          ...(body.rentalMode === bookcarsTypes.RentalMode.SelfDrive ? [{ selfDriveAvailable: true }] : body.rentalMode === bookcarsTypes.RentalMode.WithDriver ? [{ withDriverAvailable: true }] : []),
+          { available: true },
+          { fullyBooked: { $in: [false, null] } },
+          { $or: [{ comingSoon: false }, { comingSoon: null }] },
+        ],
+      }
+      const fallbackData = await Car.aggregate(buildPipeline(fallbackMatch), { collation: { locale: env.DEFAULT_LANGUAGE, strength: 2 } })
+      if (Array.isArray(fallbackData) && fallbackData[0]?.resultData?.length > 0) {
+        fallbackData[0].resultData = fallbackData[0].resultData.map((car: any) => ({ ...car, hubDeliveryBadge }))
+        data = fallbackData
+      }
+    }
 
     res.json(data)
   } catch (err) {
     logger.error(`[car.getFrontendCars] ${i18n.t('ERROR')} ${req.query.s}`, err)
     res.status(400).send(i18n.t('ERROR') + err)
+  }
+}
+
+export const getNearbyAvailability = async (req: Request, res: Response) => {
+  try {
+    const body = req.body as { pickupLocation?: string, pickupLatitude?: number, pickupLongitude?: number }
+    const locationIds = await getPickupLocationIds(body)
+    const match: mongoose.QueryFilter<bookcarsTypes.Car> = {
+      listingStatus: bookcarsTypes.ListingStatus.Approved,
+      available: true,
+      fullyBooked: { $in: [false, null] },
+      ...(locationIds.length > 0 ? { locations: { $in: locationIds } } : {}),
+    }
+    const cars = await Car.find(match).select('_id name dailyPrice terrainCapability locations supplier').limit(50).lean()
+    const deliveredCars = cars.length > 0 ? cars : await Car.find({ listingStatus: bookcarsTypes.ListingStatus.Approved, available: true, terrainCapability: bookcarsTypes.TerrainCapability.NorthernMountains }).select('_id name dailyPrice terrainCapability locations supplier').limit(50).lean()
+    res.json({ cars: deliveredCars, available: deliveredCars.length > 0, interCityFallback: true })
+  } catch (err) {
+    logger.error('[car.getNearbyAvailability]', err)
+    res.status(400).json({ message: 'Unable to check nearby availability.' })
+  }
+}
+
+/** Platform-admin review gate for supplier vehicle listings. */
+export const reviewListing = async (req: Request, res: Response) => {
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id
+  const { listingStatus, complianceNotes } = req.body || {}
+  if (!helper.isValidObjectId(id)) {
+    res.status(400).json({ message: 'Invalid vehicle ID.' })
+    return
+  }
+  if (!Object.values(bookcarsTypes.ListingStatus).includes(listingStatus)) {
+    res.status(400).json({ message: 'A valid listingStatus is required.' })
+    return
+  }
+  if (complianceNotes !== undefined && (typeof complianceNotes !== 'string' || complianceNotes.length > 1000)) {
+    res.status(400).json({ message: 'Compliance notes must be text with at most 1000 characters.' })
+    return
+  }
+  try {
+    const car = await Car.findById(id)
+    if (!car) {
+      res.status(404).json({ message: 'Vehicle not found.' })
+      return
+    }
+    car.listingStatus = listingStatus
+    car.complianceNotes = typeof complianceNotes === 'string' ? complianceNotes.trim() : undefined
+    car.reviewedBy = new mongoose.Types.ObjectId(req.user!._id)
+    car.reviewedAt = new Date()
+    await car.save()
+    res.json({ _id: car._id, listingStatus: car.listingStatus, complianceNotes: car.complianceNotes, reviewedBy: car.reviewedBy, reviewedAt: car.reviewedAt })
+  } catch (err) {
+    logger.error(`[car.reviewListing] Failed to review vehicle ${id}`, err)
+    res.status(500).json({ message: 'Unable to update vehicle review status.' })
   }
 }

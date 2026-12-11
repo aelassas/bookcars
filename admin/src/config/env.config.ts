@@ -1,6 +1,11 @@
 import * as bookcarsTypes from ':bookcars-types'
 import Const from './const'
 
+const API_PORT = Number(new URL(String(import.meta.env.VITE_BC_API_HOST || 'http://localhost:4002')).port) || 4002
+const API_HOST = (import.meta.env.VITE_BC_API_SAME_HOST || '').toLowerCase() === 'true'
+  ? `${window.location.protocol}//${window.location.hostname}:${API_PORT}`
+  : String(import.meta.env.VITE_BC_API_HOST)
+
 //
 // ISO 639-1 language codes and their labels
 // https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes
@@ -9,6 +14,10 @@ const LANGUAGES = [
   {
     code: 'en',
     label: 'English',
+  },
+  {
+    code: 'ur',
+    label: 'اردو (Pakistan)',
   },
   {
     code: 'fr',
@@ -44,10 +53,11 @@ const env = {
   isMobile: window.innerWidth <= 960,
   isSafari: /^((?!chrome|android).)*safari/i.test(navigator.userAgent),
 
-  WEBSITE_NAME: String(import.meta.env.VITE_BC_WEBSITE_NAME),
+  WEBSITE_NAME: String(import.meta.env.VITE_BC_WEBSITE_NAME || 'SafarRent'),
 
   APP_TYPE: bookcarsTypes.AppType.Admin,
-  API_HOST: String(import.meta.env.VITE_BC_API_HOST),
+  API_HOST,
+  FRONTEND_HOST: String(import.meta.env.VITE_BC_FRONTEND_HOST || ''),
   LANGUAGES: LANGUAGES.map((l) => l.code),
   _LANGUAGES: LANGUAGES,
   DEFAULT_LANGUAGE: String(import.meta.env.VITE_BC_DEFAULT_LANGUAGE || 'en'),
@@ -82,7 +92,9 @@ const env = {
     (import.meta.env.VITE_BC_PAGINATION_MODE && import.meta.env.VITE_BC_PAGINATION_MODE.toUpperCase()) === Const.PAGINATION_MODE.INFINITE_SCROLL
       ? Const.PAGINATION_MODE.INFINITE_SCROLL
       : Const.PAGINATION_MODE.CLASSIC,
-  CURRENCY: import.meta.env.VITE_BC_CURRENCY || '$',
+  CURRENCY: import.meta.env.VITE_BC_CURRENCY || 'PKR',
+  COUNTRY: import.meta.env.VITE_BC_COUNTRY || 'Pakistan',
+  TIMEZONE: import.meta.env.VITE_BC_TIMEZONE || 'Asia/Karachi',
   DEPOSIT_FILTER_VALUE_1: Number.parseInt(String(import.meta.env.VITE_BC_DEPOSIT_FILTER_VALUE_1), 10),
   DEPOSIT_FILTER_VALUE_2: Number.parseInt(String(import.meta.env.VITE_BC_DEPOSIT_FILTER_VALUE_2), 10),
   DEPOSIT_FILTER_VALUE_3: Number.parseInt(String(import.meta.env.VITE_BC_DEPOSIT_FILTER_VALUE_3), 10),

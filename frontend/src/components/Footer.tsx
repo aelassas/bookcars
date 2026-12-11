@@ -1,5 +1,5 @@
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { IconButton } from '@mui/material'
 import {
   MailOutline,
@@ -8,45 +8,42 @@ import {
   LinkedIn,
   Instagram,
 } from '@mui/icons-material'
-import * as bookcarsTypes from ':bookcars-types'
 import { strings } from '@/lang/footer'
 import NewsletterForm from '@/components/NewsletterForm'
+import SafarRentLogo from '@/components/SafarRentLogo'
 import env from '@/config/env.config'
 
-import Stripe from '@/assets/img/stripe.png'
-import PayPal from '@/assets/img/paypal.png'
 import '@/assets/css/footer.css'
 
-const SecurePayment = env.PAYMENT_GATEWAY === bookcarsTypes.PaymentGateway.Stripe ? Stripe : PayPal
-
 const Footer = () => {
-  const navigate = useNavigate()
-
   return (
     <div className="footer">
-      <div className="header">{env.WEBSITE_NAME}</div>
+      <div className="header" style={{ marginBottom: '18px' }}>
+        <SafarRentLogo variant="light" size="medium" showBadge={false} />
+      </div>
+
       <section className="main">
         <div className="main-section">
           <div className="title">{strings.CORPORATE}</div>
           <ul className="links">
-            <li onClick={() => navigate('/about')}>{strings.ABOUT}</li>
-            <li onClick={() => navigate('/cookie-policy')}>{strings.COOKIE_POLICY}</li>
-            <li onClick={() => navigate('/privacy')}>{strings.PRIVACY_POLICY}</li>
-            <li onClick={() => navigate('/tos')}>{strings.TOS}</li>
+            <li><Link to="/about">{strings.ABOUT}</Link></li>
+            <li><Link to="/cookie-policy">{strings.COOKIE_POLICY}</Link></li>
+            <li><Link to="/privacy">{strings.PRIVACY_POLICY}</Link></li>
+            <li><Link to="/tos">{strings.TOS}</Link></li>
           </ul>
         </div>
         <div className="main-section">
           <div className="title">{strings.RENT}</div>
           <ul className="links">
-            {!env.HIDE_SUPPLIERS && <li onClick={() => navigate('/suppliers')}>{strings.SUPPLIERS}</li>}
-            <li onClick={() => navigate('/locations')}>{strings.LOCATIONS}</li>
+            {!env.HIDE_SUPPLIERS && <li><Link to="/suppliers">{strings.SUPPLIERS}</Link></li>}
+            <li><Link to="/locations">{strings.LOCATIONS}</Link></li>
           </ul>
         </div>
         <div className="main-section">
           <div className="title">{strings.SUPPORT}</div>
           <ul className="links">
-            <li onClick={() => navigate('/contact')}>{strings.CONTACT}</li>
-            <li onClick={() => navigate('/faq')}>{strings.FAQ}</li>
+            <li><Link to="/contact">{strings.CONTACT}</Link></li>
+            <li><Link to="/faq">{strings.FAQ}</Link></li>
           </ul>
           <div className="footer-contact">
             <MailOutline className="icon" />
@@ -63,23 +60,16 @@ const Footer = () => {
           </div>
         </div>
       </section>
-      <section className="payment">
-        <div
-          className="payment-text"
-          style={{ margin: env.PAYMENT_GATEWAY === bookcarsTypes.PaymentGateway.PayPal ? '0 20px' : '-25px 10px 0 0' }}
-        >
-          {strings.SECURE_PAYMENT}
-        </div>
-        <img
-          src={SecurePayment}
-          alt=""
-          style={{ height: env.PAYMENT_GATEWAY === bookcarsTypes.PaymentGateway.PayPal ? 64 : 'auto' }}
-        />
+
+      {/* Active payment provider configured for this deployment */}
+      <section className="payment" style={{ borderTop: '1px solid #e2e8f0', paddingTop: '20px', paddingBottom: '20px' }}>
+        <div className="footer-payments"><span>{env.FYP_DEMO_MODE ? 'Demo payment options' : 'Payment options'}</span><div><span>JazzCash</span><span>Easypaisa</span><span>Raast</span><span>Debit / Credit card</span></div></div>
       </section>
+
       <section className="copyright">
-        <div className="copyright">
-          <span>{strings.COPYRIGHT_PART1}</span>
-          <span>{strings.COPYRIGHT_PART2}</span>
+        <div className="copyright" style={{ display: 'flex', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: '10px' }}>
+          <span>Copyright &copy; {new Date().getFullYear()} SafarRent Pakistan. {strings.COPYRIGHT_PART2}</span>
+          <span style={{ color: '#D4AF37', fontWeight: 600 }}>Vehicle rentals, with the details made clear.</span>
         </div>
       </section>
     </div>

@@ -1,0 +1,68 @@
+.hub-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.hub-pill {
+  border: 1px solid var(--sr-border, rgba(15, 23, 42, 0.18));
+  background: var(--sr-surface-raised, #ffffff);
+  color: var(--sr-text, #0f172a);
+  border-radius: 9999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  font-family: var(--sr-font-heading, inherit);
+}
+
+.hub-pill:hover {
+  border-color: #059669;
+  color: #047857;
+}
+
+.hub-pill.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.hub-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Quick city pills sit on the themed search card, so follow its tokens. */
+form.home-search-form .hub-pill {
+  background: var(--sr-surface-raised, #f0f3f6);
+  border-color: var(--sr-border, #dce1e8);
+  color: var(--sr-text, #171b24);
+}
+
+form.home-search-form .hub-pill:hover {
+  border-color: var(--sr-gold, #ffa62b);
+  color: var(--sr-accent-text, #995000);
+}
+
+form.home-search-form .hub-pill.active {
+  background: var(--sr-gold, #ffa62b);
+  border-color: var(--sr-gold, #ffa62b);
+  color: var(--sr-on-gold, #171b24);
+}
+
+form.home-search-form .hub-pill:disabled {
+  color: var(--sr-muted, #596273);
+  opacity: 0.55;
+}
+
+.search-hub-select {
+  margin-bottom: 16px;
+}
+
+.search-hub-pills {
+  margin-bottom: 12px;
+}

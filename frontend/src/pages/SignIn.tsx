@@ -3,7 +3,7 @@ import {
   Paper,
   FormControl,
   InputLabel,
-  Input,
+  OutlinedInput,
   Button,
   FormHelperText,
 } from '@mui/material'
@@ -22,6 +22,7 @@ import SocialLogin from '@/components/SocialLogin'
 import Footer from '@/components/Footer'
 import { schema, FormFields } from '@/models/SignInForm'
 import PasswordInput from '@/components/PasswordInput'
+import QuickDemoFill, { DEMO_PASSWORD, DemoAccount } from '@/components/QuickDemoFill'
 
 import '@/assets/css/signin.css'
 
@@ -74,6 +75,14 @@ const SignIn = () => {
     }
   }
 
+  // One-click demo sign-in: fills the seeded demo credentials and submits the form.
+  const fillDemoAccount = (account: DemoAccount) => {
+    clearErrors()
+    setValue('email', account.email, { shouldValidate: true })
+    setValue('password', DEMO_PASSWORD, { shouldValidate: true })
+    void handleSubmit(onSubmit)()
+  }
+
   const onLoad = async (user?: bookcarsTypes.User) => {
     UserService.setStayConnected(false)
 
@@ -110,9 +119,11 @@ const SignIn = () => {
         <Paper className={`signin-form ${visible ? '' : 'hidden'}`} elevation={10}>
           <form onSubmit={handleSubmit(onSubmit)}>
             <h1 className="signin-form-title">{strings.SIGN_IN_HEADING}</h1>
-            <FormControl fullWidth margin="dense" error={!!errors.email}>
-              <InputLabel>{commonStrings.EMAIL}</InputLabel>
-              <Input
+            <FormControl fullWidth margin="dense" variant="outlined" error={!!errors.email}>
+              <InputLabel htmlFor="email">{commonStrings.EMAIL}</InputLabel>
+              <OutlinedInput
+                id="email"
+                label={commonStrings.EMAIL}
                 {...register('email')}
                 onChange={(e) => {
                   if (errors.email) {
@@ -129,6 +140,7 @@ const SignIn = () => {
 
             <PasswordInput
               label={commonStrings.PASSWORD}
+              variant="outlined"
               {...register('password')}
               error={!!errors.password}
               helperText={errors.password?.message}
@@ -160,6 +172,8 @@ const SignIn = () => {
             </div>
 
             <SocialLogin />
+
+            <QuickDemoFill onSelect={fillDemoAccount} disabled={isSubmitting} />
 
             <div className="signin-buttons">
               <Button variant="outlined" color="primary" onClick={() => navigate('/sign-up')} className="btn-margin btn-margin-bottom">

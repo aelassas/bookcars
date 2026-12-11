@@ -21,6 +21,15 @@ const strings = new LocalizedStrings({
     CONTENT2: "Enjoy unmatched convenience, reliability, and value with our premier car rental service. From effortless bookings to high-quality vehicles, we're your trusted travel partner.",
     FIND_DEAL: 'Find Deal',
   },
+  ur: {
+    TITLE1: `${env.WEBSITE_NAME} - پاکستان کا بہترین رینٹ اے کار پلیٹ فارم`,
+    SUBTITLE1: 'آپ کا بااعتماد سفری ساتھی',
+    CONTENT1: `${env.WEBSITE_NAME} میں ہم سمجھتے ہیں کہ ہر سفر منفرد ہوتا ہے۔ ہمارا مقصد پاکستان بھر کے کرایہ پر دستیاب گاڑیوں کو ایک جگہ دکھانا ہے۔ شہر، تاریخ اور گاڑی کی تفصیلات کے مطابق دستیاب لسٹنگ دیکھیں۔ بکنگ اور ادائیگی کے اختیارات ہر سپلائر اور چیک آؤٹ پر واضح کیے جاتے ہیں۔`,
+    TITLE2: `کیوں منتخب کریں ${env.WEBSITE_NAME}`,
+    SUBTITLE2: 'ہر سفر میں بہترین معیار اور حفاظت',
+    CONTENT2: 'سفر رینٹ پر دستیاب گاڑیوں، سپلائر کی شرائط اور بکنگ کی تفصیلات کا موازنہ کریں۔',
+    FIND_DEAL: 'بہترین گاڑی تلاش کریں',
+  },
   es: {
     TITLE1: `${env.WEBSITE_NAME} - Su servicio de alquiler de coches`,
     SUBTITLE1: 'Su socio de confianza para alquileres de coches',

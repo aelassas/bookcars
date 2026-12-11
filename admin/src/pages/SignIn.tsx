@@ -4,7 +4,7 @@ import {
   Paper,
   FormControl,
   InputLabel,
-  Input,
+  OutlinedInput,
   Button,
   FormHelperText,
 } from '@mui/material'
@@ -20,6 +20,7 @@ import * as langHelper from '@/utils/langHelper'
 import { useUserContext, UserContextType } from '@/context/UserContext'
 import { schema, FormFields } from '@/models/SignInForm'
 import PasswordInput from '@/components/PasswordInput'
+import QuickDemoFill, { DEMO_PASSWORD, DemoAccount } from '@/components/QuickDemoFill'
 
 import '@/assets/css/signin.css'
 
@@ -89,6 +90,13 @@ const SignIn = () => {
     }
   }
 
+  // Fill the seeded demo credentials so the user can review them before signing in.
+  const fillDemoAccount = (account: DemoAccount) => {
+    clearErrors()
+    setValue('email', account.email, { shouldValidate: true })
+    setValue('password', DEMO_PASSWORD, { shouldValidate: true })
+  }
+
   useEffect(() => {
     const init = async () => {
       try {
@@ -128,9 +136,11 @@ const SignIn = () => {
           <Paper className={`signin-form ${visible ? '' : 'hidden'}`} elevation={10}>
             <form onSubmit={handleSubmit(onSubmit)}>
               <h1 className="signin-form-title">{strings.SIGN_IN_HEADING}</h1>
-              <FormControl fullWidth margin="dense" error={!!errors.email}>
+              <FormControl fullWidth margin="dense" variant="outlined" error={!!errors.email}>
                 <InputLabel htmlFor="email">{commonStrings.EMAIL}</InputLabel>
-                <Input
+                <OutlinedInput
+                  id="email"
+                  label={commonStrings.EMAIL}
                   {...register('email')}
                   onChange={(e) => {
                     if (errors.email) {
@@ -147,6 +157,7 @@ const SignIn = () => {
 
               <PasswordInput
                 label={commonStrings.PASSWORD}
+                variant="outlined"
                 {...register('password')}
                 error={!!errors.password}
                 helperText={errors.password?.message}
@@ -178,6 +189,8 @@ const SignIn = () => {
               <div className="forgot-password">
                 <Button variant="text" onClick={() => navigate('/forgot-password')} className="btn-lnk">{strings.RESET_PASSWORD}</Button>
               </div>
+
+              <QuickDemoFill onSelect={fillDemoAccount} disabled={isSubmitting} />
 
               <div className="signin-buttons">
                 <Button type="submit" variant="contained" size="small" className="btn-primary" disabled={isSubmitting}>

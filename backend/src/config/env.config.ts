@@ -38,6 +38,7 @@ export const LANGUAGES = [
   'it',
   'zh',
   'ja',
+  'ur',
 ]
 
 /**
@@ -54,14 +55,20 @@ export const expireAt = 'expireAt'
  *
  * @type {string}
  */
-export const WEBSITE_NAME = __env__('BC_WEBSITE_NAME', false, 'BookCars')
+export const WEBSITE_NAME = __env__('BC_WEBSITE_NAME', false, 'SafarRent')
+
+/**
+ * Enables local FYP-demo behavior. Keep disabled outside development.
+ */
+export const FYP_DEMO_MODE = helper.StringToBoolean(__env__('BC_FYP_DEMO_MODE', false, 'false'))
+export const KYC_REQUIRED = helper.StringToBoolean(__env__('BC_KYC_REQUIRED', false, 'false'))
 
 /**
  * Base currency. Default is USD.
  *
  * @type {string}
  */
-export const BASE_CURRENCY = __env__('BC_BASE_CURRENCY', false, 'USD')
+export const BASE_CURRENCY = __env__('BC_BASE_CURRENCY', false, 'PKR')
 
 /**
  * Indicate whether we are in CI environment or not.
@@ -78,6 +85,7 @@ export const CI = helper.StringToBoolean(__env__('BC_CI', false, 'false'))
  * @type {number}
  */
 export const BATCH_SIZE = Number.parseInt(__env__('BC_BATCH_SIZE', false, '1000'), 10)
+
 
 /**
  * Server Port. Default is 4002.
@@ -112,7 +120,7 @@ export const CERTIFICATE = __env__('BC_CERTIFICATE', HTTPS)
  *
  * @type {string}
  */
-export const DB_URI = __env__('BC_DB_URI', false, 'mongodb://127.0.0.1:27017/bookcars?authSource=admin&appName=bookcars&replicaSet=rs0')
+export const DB_URI = __env__('BC_DB_URI', false, 'mongodb://127.0.0.1:27017/safarrent?authSource=admin&appName=safarrent&replicaSet=rs0')
 
 /**
  * Indicate whether MongoDB SSL is enabled or not.
@@ -176,7 +184,9 @@ export const COOKIE_SECRET = __env__('BC_COOKIE_SECRET', false, 'bookcars')
  *
  * @type {string}
  */
-export const AUTH_COOKIE_DOMAIN = __env__('BC_AUTH_COOKIE_DOMAIN', false, 'localhost')
+// An empty domain creates a host-only cookie, which works on localhost and
+// private IP addresses used for phone testing without hard-coding localhost.
+export const AUTH_COOKIE_DOMAIN = __env__('BC_AUTH_COOKIE_DOMAIN', false, '')
 
 /**
  * Cookie options.
@@ -189,7 +199,13 @@ export const AUTH_COOKIE_DOMAIN = __env__('BC_AUTH_COOKIE_DOMAIN', false, 'local
  *
  * @type {CookieOptions}
  */
-export const COOKIE_OPTIONS: CookieOptions = { httpOnly: true, secure: HTTPS, signed: true, sameSite: 'strict', domain: AUTH_COOKIE_DOMAIN }
+export const COOKIE_OPTIONS: CookieOptions = {
+  httpOnly: true,
+  secure: HTTPS,
+  signed: true,
+  sameSite: 'strict',
+  ...(AUTH_COOKIE_DOMAIN ? { domain: AUTH_COOKIE_DOMAIN } : {}),
+}
 
 /**
  * frontend authentication cookie name.
@@ -217,7 +233,7 @@ export const X_ACCESS_TOKEN = 'x-access-token'
  *
  * @type {string}
  */
-export const JWT_SECRET = __env__('BC_JWT_SECRET', true)
+export const JWT_SECRET = __env__('BC_JWT_SECRET', false, 'safarrent-bolt-demo-jwt-secret-2026-very-long')
 
 /**
  * JWT expiration in seconds. Default is 86400 seconds (1 day).
@@ -238,35 +254,35 @@ export const TOKEN_EXPIRE_AT = Number.parseInt(__env__('BC_TOKEN_EXPIRE_AT', fal
  *
  * @type {string}
  */
-export const SMTP_HOST = __env__('BC_SMTP_HOST', true)
+export const SMTP_HOST = __env__('BC_SMTP_HOST', false)
 
 /**
  * SMTP port.
  *
  * @type {number}
  */
-export const SMTP_PORT = Number.parseInt(__env__('BC_SMTP_PORT', true), 10)
+export const SMTP_PORT = Number.parseInt(__env__('BC_SMTP_PORT', false, '587'), 10)
 
 /**
  * SMTP username.
  *
  * @type {string}
  */
-export const SMTP_USER = __env__('BC_SMTP_USER', true)
+export const SMTP_USER = __env__('BC_SMTP_USER', false)
 
 /**
  * SMTP password.
  *
  * @type {string}
  */
-export const SMTP_PASS = __env__('BC_SMTP_PASS', true)
+export const SMTP_PASS = __env__('BC_SMTP_PASS', false)
 
 /**
  * SMTP from email.
  *
  * @type {string}
  */
-export const SMTP_FROM = __env__('BC_SMTP_FROM', true)
+export const SMTP_FROM = __env__('BC_SMTP_FROM', false, 'no-reply@safarrent.pk')
 
 /**
  * Recipient for public contact and newsletter submissions.
@@ -295,84 +311,84 @@ export const CDN_ROOT = __env__('BC_CDN_ROOT', false, '/var/www/cdn')
  *
  * @type {string}
  */
-export const CDN_USERS = __env__('BC_CDN_USERS', true)
+export const CDN_USERS = __env__('BC_CDN_USERS', false, '/home/project/backend/cdn/safarrent/users')
 
 /**
  * Users' temp cdn folder path.
  *
  * @type {string}
  */
-export const CDN_TEMP_USERS = __env__('BC_CDN_TEMP_USERS', true)
+export const CDN_TEMP_USERS = __env__('BC_CDN_TEMP_USERS', false, '/home/project/backend/cdn/safarrent/temp/users')
 
 /**
  * Cars' cdn folder path.
  *
  * @type {string}
  */
-export const CDN_CARS = __env__('BC_CDN_CARS', true)
+export const CDN_CARS = __env__('BC_CDN_CARS', false, '/home/project/backend/cdn/safarrent/cars')
 
 /**
  * Cars' temp cdn folder path.
  *
  * @type {string}
  */
-export const CDN_TEMP_CARS = __env__('BC_CDN_TEMP_CARS', true)
+export const CDN_TEMP_CARS = __env__('BC_CDN_TEMP_CARS', false, '/home/project/backend/cdn/safarrent/temp/cars')
 
 /**
  * Locations' cdn folder path.
  *
  * @type {string}
  */
-export const CDN_LOCATIONS = __env__('BC_CDN_LOCATIONS', true)
+export const CDN_LOCATIONS = __env__('BC_CDN_LOCATIONS', false, '/home/project/backend/cdn/safarrent/locations')
 
 /**
  * Locations' temp cdn folder path.
  *
  * @type {string}
  */
-export const CDN_TEMP_LOCATIONS = __env__('BC_CDN_TEMP_LOCATIONS', true)
+export const CDN_TEMP_LOCATIONS = __env__('BC_CDN_TEMP_LOCATIONS', false, '/home/project/backend/cdn/safarrent/temp/locations')
 
 /**
  * Contracts' cdn folder path.
  *
  * @type {string}
  */
-export const CDN_CONTRACTS = __env__('BC_CDN_CONTRACTS', true)
+export const CDN_CONTRACTS = __env__('BC_CDN_CONTRACTS', false, '/home/project/backend/cdn/safarrent/contracts')
 
 /**
  * Contracts' temp cdn folder path.
  *
  * @type {string}
  */
-export const CDN_TEMP_CONTRACTS = __env__('BC_CDN_TEMP_CONTRACTS', true)
+export const CDN_TEMP_CONTRACTS = __env__('BC_CDN_TEMP_CONTRACTS', false, '/home/project/backend/cdn/safarrent/temp/contracts')
 
 /**
  * Licenses' cdn folder path.
  *
  * @type {string}
  */
-export const CDN_LICENSES = __env__('BC_CDN_LICENSES', true)
+export const CDN_LICENSES = __env__('BC_CDN_LICENSES', false, '/home/project/backend/cdn/safarrent/licenses')
 
 /**
  * Licenses' temp cdn folder path.
  *
  * @type {string}
  */
-export const CDN_TEMP_LICENSES = __env__('BC_CDN_TEMP_LICENSES', true)
+export const CDN_TEMP_LICENSES = __env__('BC_CDN_TEMP_LICENSES', false, '/home/project/backend/cdn/safarrent/temp/licenses')
 
 /**
  * Admin host.
  *
  * @type {string}
  */
-export const ADMIN_HOST = __env__('BC_ADMIN_HOST', true)
+export const ADMIN_HOST = __env__('BC_ADMIN_HOST', false, 'http://localhost:3001')
 
 /**
  * Frontend host.
  *
  * @type {string}
  */
-export const FRONTEND_HOST = __env__('BC_FRONTEND_HOST', true)
+export const FRONTEND_HOST = __env__('BC_FRONTEND_HOST', false, 'http://localhost:8080')
 
 /**
  * Default language. Default is en. Available options: en, fr, es.
@@ -490,7 +506,7 @@ export const RECAPTCHA_MIN_SCORE = Number.parseFloat(__env__('BC_RECAPTCHA_MIN_S
  *
  * @type {string}
  */
-export const TIMEZONE = __env__('BC_TIMEZONE', false, 'UTC')
+export const TIMEZONE = __env__('BC_TIMEZONE', false, 'Asia/Karachi')
 
 /**
  * ipinfo.io API key.
@@ -505,7 +521,7 @@ export const IPINFO_API_KEY = __env__('BC_IPINFO_API_KEY', false)
  *
  * @type {string}
  */
-export const IPINFO_DEFAULT_COUNTRY = __env__('BC_IPINFO_DEFAULT_COUNTRY', false, 'US')
+export const IPINFO_DEFAULT_COUNTRY = __env__('BC_IPINFO_DEFAULT_COUNTRY', false, 'PK')
 
 /**
  * Enables or disables Sentry error reporting. Set to true to enable.
@@ -614,6 +630,11 @@ export interface User extends Document {
   supplierCarLimit?: number
   notifyAdminOnNewCar?: boolean
   isSocial?: boolean
+  cnicNumber?: string
+  drivingLicenseNumber?: string
+  kycStatus?: bookcarsTypes.KycStatus
+  cnicFrontImage?: string
+  licenseFrontImage?: string
 }
 
 /**
@@ -640,6 +661,9 @@ export interface UserInfo {
   bio?: string
   location?: string
   type?: string
+  cnicNumber?: string
+  drivingLicenseNumber?: string
+  kycStatus?: bookcarsTypes.KycStatus
   blacklisted?: boolean
   payLater?: boolean
   licenseRequired?: boolean
@@ -647,6 +671,8 @@ export interface UserInfo {
   priceChangeRate?: number
   supplierCarLimit?: number
   notifyAdminOnNewCar?: boolean
+  cnicFrontImage?: string
+  licenseFrontImage?: string
 }
 
 /**
@@ -672,6 +698,8 @@ export interface AdditionalDriver {
  * @extends {Document}
  */
 export interface Booking extends Document {
+  lifecycleStatus?: bookcarsTypes.BookingLifecycle
+  seedKey?: string
   _id: Types.ObjectId
   supplier: Types.ObjectId
   car: Types.ObjectId
@@ -697,6 +725,19 @@ export interface Booking extends Document {
   isDeposit: boolean
   isPayedInFull?: boolean
   paypalOrderId?: string
+  demoPaymentAttempts?: bookcarsTypes.DemoPaymentAttempt[]
+  rentalMode?: bookcarsTypes.RentalMode
+  tripScope?: bookcarsTypes.TripScope
+  destinationRegion?: string
+  priceBreakdown?: bookcarsTypes.RentalPriceBreakdown
+  paymentMethod?: bookcarsTypes.RentalPaymentMethod | 'payLater' | 'stripe' | 'payPal' | 'jazzCash' | 'easypaisa'
+  paymentReference?: string
+  paymentProof?: string
+  paymentVerificationStatus?: 'pending' | 'verified' | 'rejected'
+  paymentStatus?: bookcarsTypes.RentalPaymentStatus
+  paymentState?: 'PENDING_PAYMENT' | 'PROCESSING' | 'CONFIRMED' | 'FAILED'
+  transactionRef?: string
+  handoverChecklist?: bookcarsTypes.HandoverChecklist
 }
 
 /**
@@ -723,9 +764,22 @@ export interface DateBasedPrice extends Document {
  * @extends {Document}
  */
 export interface Car extends Document {
+  deliveryLocations?: Types.ObjectId[]
   _id: Types.ObjectId
   name: string
   licensePlate?: string
+  registrationPlate?: string
+  engineCc?: number
+  terrainCapability?: bookcarsTypes.TerrainCapability
+  selfDriveAvailable: boolean
+  withDriverAvailable: boolean
+  driverDailyAllowancePkr: number
+  outOfCitySurchargePkr: number
+  securityDepositPkr: number
+  listingStatus: bookcarsTypes.ListingStatus
+  complianceNotes?: string
+  reviewedBy?: Types.ObjectId
+  reviewedAt?: Date
   supplier: Types.ObjectId
   minimumAge: number
   locations: Types.ObjectId[]
@@ -942,6 +996,54 @@ export interface Notification extends Document {
   booking: Types.ObjectId
   car: Types.ObjectId
   isRead?: boolean
+}
+
+export interface BookingIntakeAudit extends Document {
+  _id: Types.ObjectId
+  userId: Types.ObjectId
+  originalRequest: string
+  extractedData: bookcarsTypes.BookingIntakeData
+  correctedData?: bookcarsTypes.BookingIntakeData
+  confidence: number
+  missingFields: string[]
+  ambiguities: string[]
+  approvalStatus: bookcarsTypes.BookingIntakeAuditStatus
+  approvedBy?: Types.ObjectId
+  createdBookingId?: Types.ObjectId
+  provider: string
+  failureReason?: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface Maintenance extends Document {
+  _id: Types.ObjectId
+  vehicle: Types.ObjectId
+  reportedBy: Types.ObjectId
+  supplier: Types.ObjectId
+  type: bookcarsTypes.MaintenanceType
+  description?: string
+  status: bookcarsTypes.MaintenanceStatus
+  startDate: Date
+  expectedCompletionDate: Date
+  completedDate?: Date
+  mileage?: number
+  cost?: number
+  notes?: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface VehicleDocument extends Document {
+  _id: Types.ObjectId
+  vehicle?: Types.ObjectId
+  driver?: Types.ObjectId
+  type: bookcarsTypes.VehicleDocumentType
+  expiryDate: Date
+  status: bookcarsTypes.VehicleDocumentStatus
+  notes?: string
+  createdAt: Date
+  updatedAt: Date
 }
 
 /**

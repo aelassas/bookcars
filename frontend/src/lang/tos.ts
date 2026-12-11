@@ -72,7 +72,7 @@ When you make a reservation with ${env.WEBSITE_NAME}, you agree to provide accur
 
 4. Cancellation Policy
 
-Cancellations made 24 hours before the rental date may be eligible for a full refund. Cancellations made less than 24 hours prior to the rental date may incur a cancellation fee. Please refer to our cancellation policy for detailed information.
+Cancellation, deposit, and refund terms are determined by the supplier and are shown with the listing or booking details. Review those terms before placing a booking. Any refund is subject to the supplier's stated terms and the payment provider's processing rules.
 
 
 5. Rental Conditions
@@ -103,6 +103,30 @@ If you have any questions regarding these Terms of Service, please contact us at
 10. Acknowledgment
 
 By using our services, you acknowledge that you have read and understood these Terms of Service and agree to be bound by them.
+    `,
+  },
+  ur: {
+    TITLE: 'خدمات کے اصول و ضوابط',
+    TOS: `
+${env.WEBSITE_NAME} میں خوش آمدید! ہماری ویب سائٹ اور خدمات استعمال کر کے آپ درج ذیل شرائط و ضوابط کی پابندی کرنے کا اقرار کرتے ہیں۔
+
+1. شرائط کی قبولیت
+ہماری خدمات تک رسائی حاصل کر کے آپ اس بات کی تصدیق کرتے ہیں کہ آپ نے ان قواعد اور ہماری رازداری کی پالیسی کو پڑھا اور تسلیم کیا ہے۔
+
+2. سروس کا جائز استعمال
+گاڑی صرف قانونی مقاصد اور اسلامی جمہوریہ پاکستان کے نافذ العمل ٹریفک قوانین کے مطابق چلائی جائے گی۔
+
+3. بکنگ اور ادائیگی
+بکنگ کے لیے درست معلومات فراہم کریں۔ ادائیگی کے دستیاب طریقے اور بکنگ کی حالت چیک آؤٹ پر دکھائی جائے گی۔ ادائیگی فراہم کنندہ کی تصدیق اور سپلائر کی منظوری، جہاں لاگو ہو، کے بعد ہی بکنگ کو حتمی سمجھیں۔
+
+4. منسوخی اور واپسی
+منسوخی، ڈپازٹ اور ریفنڈ کی شرائط متعلقہ سپلائر کی لسٹنگ یا بکنگ کی تفصیلات میں دی جاتی ہیں۔ بکنگ سے پہلے یہ شرائط پڑھیں۔ ریفنڈ سپلائر کی شرائط اور ادائیگی فراہم کنندہ کے طریقۂ کار کے مطابق ہوگا۔
+
+5. سیکیورٹی ڈپازٹ اور گاڑی کی حفاظت
+گاڑی کی باحفاظت واپسی پر سیکیورٹی ڈپازٹ فوری طور پر مکمل واپس کر دیا جاتا ہے۔
+
+6. رابطہ اور معلومات
+کسی بھی استفسار کے لیے ${env.CONTACT_EMAIL} پر رابطہ کریں۔
     `,
   },
   es: {

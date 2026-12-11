@@ -45,6 +45,54 @@ export enum FuelPolicy {
   FreeTank = 'freeTank',
   FullToFull = 'fullToFull',
   FullToEmpty = 'FullToEmpty',
+  TankToTank = 'TANK_TO_TANK',
+  SameToSame = 'SAME_TO_SAME',
+  FuelIncluded = 'FUEL_INCLUDED',
+}
+
+export enum TerrainCapability {
+  CityOnly = 'CITY_ONLY',
+  HighwayIntercity = 'HIGHWAY_INTERCITY',
+  NorthernMountains = 'NORTHERN_MOUNTAINS',
+}
+
+export enum ListingStatus {
+  PendingReview = 'PENDING_REVIEW',
+  Approved = 'APPROVED',
+  Suspended = 'SUSPENDED',
+}
+
+export enum RentalMode {
+  SelfDrive = 'SELF_DRIVE',
+  WithDriver = 'WITH_DRIVER',
+}
+
+export enum TripScope {
+  IntraCity = 'INTRA_CITY',
+  OutOfCity = 'OUT_OF_CITY',
+  NorthernTour = 'NORTHERN_TOUR',
+}
+
+export enum KycStatus {
+  Unverified = 'UNVERIFIED',
+  Pending = 'PENDING',
+  Verified = 'VERIFIED',
+  Rejected = 'REJECTED',
+}
+
+export enum RentalPaymentMethod {
+  JazzCash = 'JAZZCASH',
+  Easypaisa = 'EASYPAISA',
+  Raast = 'RAAST',
+  CardDemo = 'CARD_DEMO',
+}
+
+export enum RentalPaymentStatus {
+  PendingPayment = 'PENDING_PAYMENT',
+  Processing = 'PROCESSING',
+  Paid = 'PAID',
+  Failed = 'FAILED',
+  Refunded = 'REFUNDED',
 }
 
 export enum BookingStatus {
@@ -81,7 +129,10 @@ export enum PaymentGateway {
   Stripe = 'stripe',
 }
 
+export type BookingLifecycle = 'PENDING_PAYMENT' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
+
 export interface Booking {
+  lifecycleStatus?: BookingLifecycle
   _id?: string
   supplier: string | User
   car: string | Car
@@ -107,6 +158,88 @@ export interface Booking {
   isDeposit?: boolean
   isPayedInFull?: boolean
   paypalOrderId?: string
+  demoPaymentAttempts?: DemoPaymentAttempt[]
+  rentalMode?: RentalMode
+  tripScope?: TripScope
+  destinationRegion?: string
+  priceBreakdown?: RentalPriceBreakdown
+  paymentMethod?: RentalPaymentMethod
+  paymentReference?: string
+  paymentProof?: string
+  paymentVerificationStatus?: 'pending' | 'verified' | 'rejected'
+  paymentStatus?: RentalPaymentStatus
+  paymentState?: 'PENDING_PAYMENT' | 'PROCESSING' | 'CONFIRMED' | 'FAILED'
+  transactionRef?: string
+  handoverChecklist?: HandoverChecklist
+}
+
+export interface RentalPriceBreakdown {
+  baseRentPkr: number
+  driverAllowancePkr: number
+  outOfCitySurchargePkr: number
+  securityDepositPkr: number
+  totalPayablePkr: number
+}
+
+export interface HandoverChecklist {
+  completedAt?: Date
+  odometerStart?: number
+  fuelLevel?: string
+  spareTirePresent?: boolean
+  exteriorNotes?: string
+  verifiedBySupplier?: boolean
+}
+
+export type DemoPaymentOutcome = 'success' | 'failed' | 'cancelled'
+
+export interface DemoPaymentAttempt {
+  reference: string
+  idempotencyKey: string
+  outcome: DemoPaymentOutcome
+  paymentMethod?: RentalPaymentMethod
+  amount: number
+  currency: string
+  createdAt: Date
+}
+
+export type PaymentMethod = 'payLater' | 'stripe' | 'payPal' | 'jazzCash' | 'easypaisa'
+
+export type KycDocumentType = 'cnic' | 'passport' | 'driving_license'
+
+export interface Kyc {
+  _id?: string
+  user: string | User
+  documentType: KycDocumentType
+  documentNumber: string
+  documentFront?: string
+  documentBack?: string
+  selfie?: string
+  status: 'pending_review' | 'approved' | 'rejected' | 'suspended'
+  rejectionReason?: string
+  reviewedBy?: string
+  reviewedAt?: Date
+}
+
+export interface Handover {
+  _id?: string
+  booking: string | Booking
+  vehicle: string | Car
+  customer: string | User
+  supplier: string | User
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
+  odometerAtPickup?: number
+  odometerAtReturn?: number
+  fuelLevelAtPickup?: number
+  fuelLevelAtReturn?: number
+  checklistAtPickup?: unknown
+  checklistAtReturn?: unknown
+  pickupPhotos?: string[]
+  returnPhotos?: string[]
+  customerSignature?: string
+  supplierSignature?: string
+  damageNotes?: string
+  scheduledAt?: Date
+  completedAt?: Date
 }
 
 export interface CheckoutPayload {
@@ -118,6 +251,11 @@ export interface CheckoutPayload {
   paymentIntentId?: string
   customerId?: string
   payPal?: boolean
+  paymentMethod?: PaymentMethod
+  paymentReference?: string
+  paymentProof?: string
+  cnicNumber?: string
+  drivingLicenseNumber?: string
 }
 
 export interface Filter {
@@ -126,6 +264,9 @@ export interface Filter {
   to?: Date
   keyword?: string
   pickupLocation?: string
+  pickupLatitude?: number
+  pickupLongitude?: number
+  pickupLabel?: string
   dropOffLocation?: string
 }
 
@@ -244,6 +385,7 @@ export interface CarSpecs {
 }
 
 export interface GetCarsPayload {
+  rentalMode?: RentalMode
   suppliers?: string[]
   carSpecs?: CarSpecs
   carType?: string[]
@@ -253,6 +395,9 @@ export interface GetCarsPayload {
   deposit?: number
   availability?: string[]
   pickupLocation?: string
+  pickupLatitude?: number
+  pickupLongitude?: number
+  pickupLabel?: string
   ranges?: string[]
   multimedia?: string[]
   rating?: number
@@ -275,6 +420,8 @@ export interface SignUpPayload {
   type?: string
   avatar?: string
   birthDate?: number | Date
+  cnicNumber?: string
+  drivingLicenseNumber?: string
 }
 
 export type Contract = { language: string, file: string | null }
@@ -306,6 +453,8 @@ export interface CreateUserPayload {
 export interface UpdateUserPayload extends CreateUserPayload {
   _id: string
   enableEmailNotifications?: boolean
+  cnicNumber?: string
+  drivingLicenseNumber?: string
 }
 
 export interface CheckPasswordPayload {
@@ -412,6 +561,11 @@ export interface User {
   supplierCarLimit?: number
   notifyAdminOnNewCar?: boolean
   isSocial?: boolean
+  cnicNumber?: string
+  drivingLicenseNumber?: string
+  kycStatus?: KycStatus
+  cnicFrontImage?: string
+  licenseFrontImage?: string
 }
 
 export interface Option {
@@ -471,9 +625,24 @@ export interface DateBasedPrice {
 }
 
 export interface Car {
+  deliveryLocations?: string[]
+  interCityDeliveryBadge?: string
+  hubDeliveryBadge?: string
   _id: string
   name: string
   licensePlate?: string
+  registrationPlate?: string
+  engineCc?: number
+  terrainCapability?: TerrainCapability
+  selfDriveAvailable?: boolean
+  withDriverAvailable?: boolean
+  driverDailyAllowancePkr?: number
+  outOfCitySurchargePkr?: number
+  securityDepositPkr?: number
+  listingStatus?: ListingStatus
+  complianceNotes?: string
+  reviewedBy?: string | User
+  reviewedAt?: Date | string
   supplier: User
   minimumAge: number
   locations: Location[]
@@ -640,6 +809,102 @@ export interface UpdateSettingsPayload {
   minRentalHours: number
   minPickupDropoffHour: number
   maxPickupDropoffHour: number
+}
+
+export type BookingIntakeAuditStatus = 'extracted' | 'needs_correction' | 'approved' | 'rejected' | 'booking_created' | 'failed'
+
+export interface BookingIntakeData {
+  rentalType: string | null
+  vehicleCategory: string | null
+  chauffeurRequired: boolean
+  pickupLocation: string | null
+  dropoffLocation: string | null
+  startDate: string | null
+  endDate: string | null
+  passengerCount: number | null
+  extras: string[]
+  paymentMethod: string | null
+  rentalMode?: RentalMode | null
+  missingFields: string[]
+  ambiguities: string[]
+  confidence: number
+  requiresApproval: true
+}
+
+export interface BookingIntakeAudit {
+  _id: string
+  userId: string
+  originalRequest: string
+  extractedData: BookingIntakeData
+  correctedData?: BookingIntakeData
+  confidence: number
+  missingFields: string[]
+  ambiguities: string[]
+  approvalStatus: BookingIntakeAuditStatus
+  approvedBy?: string
+  createdBookingId?: string
+  provider: string
+  failureReason?: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type MaintenanceStatus = 'reported' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
+export type MaintenanceType = 'oil_change' | 'tire_service' | 'engine_service' | 'registration_renewal' | 'insurance_renewal' | 'fitness_renewal' | 'accident_repair' | 'general_inspection'
+
+export interface Maintenance {
+  _id?: string
+  vehicle: string
+  reportedBy: string
+  supplier?: string
+  type: MaintenanceType
+  description?: string
+  status: MaintenanceStatus
+  startDate: Date
+  expectedCompletionDate: Date
+  completedDate?: Date
+  mileage?: number
+  cost?: number
+  notes?: string
+  createdAt?: Date
+  updatedAt?: Date
+}
+
+export type VehicleDocumentType = 'registration' | 'insurance' | 'token_tax' | 'fitness_certificate' | 'driver_license'
+export type VehicleDocumentStatus = 'pending' | 'verified' | 'expired'
+
+export interface VehicleDocument {
+  _id?: string
+  vehicle?: string
+  driver?: string
+  type: VehicleDocumentType
+  expiryDate: Date
+  status: VehicleDocumentStatus
+  notes?: string
+  createdAt?: Date
+  updatedAt?: Date
+}
+
+export interface OperationsDashboard {
+  generatedAt: Date
+  totals: {
+    totalVehicles: number
+    availableVehicles: number
+    activeBookings: number
+    chauffeurBookings: number
+    airportBookings: number
+    maintenanceVehicles: number
+    upcomingMaintenance: number
+    expiredDocuments: number
+    expiringDocuments: number
+    pendingAiApprovals: number
+    approvedAiBookings: number
+    revenue: number
+  }
+  bookingStatuses: Array<{ _id: string, count: number }>
+  rentalTypes: Array<{ _id?: string, count: number }>
+  maintenanceRows: Array<Record<string, unknown>>
+  documentRows: Array<Record<string, unknown>>
 }
 
 // 
