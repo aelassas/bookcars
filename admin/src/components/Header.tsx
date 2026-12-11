@@ -579,7 +579,7 @@ return true
       {/* Top Utility Bar */}
       <AppBar
         position="fixed"
-        className="admin-topbar"
+        className={`admin-topbar${isSignedIn ? '' : ' is-signed-out'}`}
         sx={{
           bgcolor: 'var(--sr-header, #FFFFFF)',
           color: 'var(--sr-text, #0F172A)',

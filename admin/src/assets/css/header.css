@@ -75,6 +75,11 @@
     display: none;
   }
 
+  /* Signed-out consoles have no sidebar drawer, so the bar keeps the switch. */
+  .admin-topbar.is-signed-out .admin-topbar-role {
+    display: flex;
+  }
+
   .admin-drawer-role {
     display: flex;
   }
