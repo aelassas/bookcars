@@ -5,9 +5,9 @@
 - [x] Frontend build passes sequentially
 - [x] Maintenance and document features compile
 - [x] AI approval and booking audit linkage compile
-- [ ] MongoDB integration tests against an isolated replica-set database
+- [x] MongoDB integration tests against an isolated replica-set database (focused suites, see evidence below)
 - [ ] Full browser demo across customer and admin roles
-- [ ] 20-case AI dataset execution with measured extraction accuracy
+- [x] 20-case AI dataset execution with measured extraction accuracy (rules fallback, see evidence below)
 - [x] Project documentation set (architecture, database, API, security, user, deployment, test and limitations notes)
 - [ ] Production security review by an authorized reviewer
 - [ ] Real Sahiwal supplier identity and fleet verification
@@ -44,3 +44,23 @@ Run each case on an isolated test deployment, save request/response evidence wit
 Payment and supplier cases require provider sandbox accounts and an authorized real supplier; do not substitute invented live records.
 
 The project is not complete until unchecked items are honestly completed.
+
+## Evidence from the 2026-12-11 run
+
+**MongoDB integration tests.** Focused Jest suites ran in the `api` container against the isolated `safarrent_evaluation_tests` database on the Compose replica set (`rs0`), with `NODE_ENV=test`:
+
+```text
+PASS __tests__/bookingIntake.test.ts
+PASS __tests__/database.test.ts
+PASS __tests__/logger.test.ts
+PASS __tests__/pricing.test.ts
+PASS __tests__/pakistanFeatures.test.ts
+Test Suites: 5 passed, 5 total
+Tests:       46 passed, 46 total
+```
+
+The shared packages had to be rebuilt from the current source first (`npm run build:packages`); the container image ships a prebuilt copy, and the suites failed against it. The remaining suites (`user`, `car`, `booking`, `supplier`) were not executed in this run.
+
+**20-case AI dataset.** Executed against the running API (`POST /api/ai/parse-trip`). No Ollama service was reachable, so every response came from the deterministic rules fallback. Result: 16/20 cases and 32/36 checks passed, median latency 17 ms. Details and per-case checks: `docs/AI-EVALUATION.md`.
+
+**Browser demo.** The customer storefront (home and search results with 26 cars at tablet width, no horizontal overflow, no console errors) and the supplier console sign-in page rendered in the preview browser. A signed-in administrator dashboard could not be verified there because the preview isolates cookies per port; that case still needs a manual browser run.

@@ -120,8 +120,11 @@ export const extractBookingIntake = (originalRequest: string): BookingIntakeData
   const pickupLocation = getLocation(text)
   const dropoffLocation = pickupLocation ? getLocation(text, text.toLowerCase().indexOf(pickupLocation.toLowerCase()) + pickupLocation.length) : null
   const duration = getDuration(text)
+  // An explicit but unresolvable date ("15 November" with no year) must stay missing instead of
+  // silently becoming tomorrow; only a duration-only prompt gets the next-day fallback.
+  const hasDatePhrase = /\b(?:\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\b|20\d{2}-\d{2}-\d{2}\b)/i.test(text)
   // A duration-only prompt ("4 din ke liye") starts tomorrow so the planner still returns a usable window.
-  const startDate = getDate(text) || normalizeRelativeDate(text) || (duration ? addDays(karachiToday(), 1) : null)
+  const startDate = getDate(text) || normalizeRelativeDate(text) || (duration && !hasDatePhrase ? addDays(karachiToday(), 1) : null)
   const endDate = startDate && duration ? addDays(startDate, duration) : null
   const rentalType = getRentalType(text)
   const chauffeurRequired = !isSelfDrive(text) && (rentalType === 'chauffeur' || /\bchauffeur\b|\bwith driver\b/i.test(text))
