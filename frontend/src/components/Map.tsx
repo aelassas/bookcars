@@ -93,7 +93,6 @@ const Map = ({
 
   useEffect(() => {
     if (map.current) {
-      map.current.attributionControl.setPrefix('')
       map.current.invalidateSize()
     }
   }, [map])
@@ -108,7 +107,7 @@ const Map = ({
   // Tile server
   //
 
-  const tileURL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+  const tileURL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
   // const tileURL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
   // const language = UserService.getLanguage()
   // if (language === 'fr') {
@@ -199,7 +198,7 @@ const Map = ({
         ref={map}
       >
         <TileLayer
-          // attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url={tileURL}
         />
         <ZoomTracker setZoom={setZoom} />
