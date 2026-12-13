@@ -93,7 +93,6 @@ const Map = ({
 
   useEffect(() => {
     if (map.current) {
-      map.current.attributionControl.setPrefix('')
       map.current.invalidateSize()
     }
   }, [map])
