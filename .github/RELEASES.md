@@ -1,5 +1,17 @@
 # Releases
 
+## [BookCars 9.9](https://github.com/aelassas/bookcars/releases/tag/v9.9) – 2026-12-16
+
+* fix(frontend): show OpenStreetMap attribution on maps (#153, by @mg222)
+
+### Assets
+- [bookcars-9.9.apk](https://github.com/aelassas/bookcars/releases/download/v9.9/bookcars-9.9.apk) (114.54 MB)
+- [bookcars-db.zip](https://github.com/aelassas/bookcars/releases/download/v9.9/bookcars-db.zip) (8.64 MB)
+
+### Source Code
+- [Source code (zip)](https://api.github.com/repos/aelassas/bookcars/zipball/v9.9)
+- [Source code (tar)](https://api.github.com/repos/aelassas/bookcars/tarball/v9.9)
+
 ## [BookCars 9.8](https://github.com/aelassas/bookcars/releases/tag/v9.8) – 2026-11-25
 
 * fix(security): enforce ownership checks on push tokens, email notifications, and licenses ([GHSA-fpmm-c2rm-5wx7](https://github.com/aelassas/bookcars/security/advisories/GHSA-fpmm-c2rm-5wx7), reported by @kats1123)
