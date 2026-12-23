@@ -101,3 +101,34 @@ describe('getCountryCode with internetdata as provider', () => {
     expect(await getCountryCode(ip, 'xxxxxxxxxxxxxxxxxxxxx')).toBe('US')
   })
 })
+
+describe('getCountryCode with ip2location as provider', () => {
+  // isolateModulesAsync loads ipinfoHelper with its own mocked env
+  const getCountryCode = async (address: string, apiKey: string) => {
+    let country = ''
+    jest.resetModules()
+    jest.unstable_mockModule('../src/config/env.config.js', () => ({
+      IP_GEOLOCATION_PROVIDER: 'ip2location',
+      IP2LOCATION_API_KEY: apiKey,
+      IPINFO_DEFAULT_COUNTRY: 'US',
+    }))
+    await jest.isolateModulesAsync(async () => {
+      const ipinfoHelper = await import('../src/utils/ipinfoHelper.js')
+      country = await ipinfoHelper.getCountryCode(address)
+    })
+    return country
+  }
+
+  it('should get country from ip without an api key', async () => {
+    expect(await getCountryCode(ip, '')).toBe('FR')
+  })
+
+  it('should fall back to the default country', async () => {
+    // private address, no country in the response
+    expect(await getCountryCode('10.0.0.1', '')).toBe('US')
+    // wrong ip address
+    expect(await getCountryCode('wrong ip address', '')).toBe('US')
+    // wrong api key
+    expect(await getCountryCode(ip, 'xxxxxxxxxxxxxxxxxxxxx')).toBe('US')
+  })
+})

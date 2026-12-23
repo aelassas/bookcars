@@ -493,7 +493,7 @@ export const RECAPTCHA_MIN_SCORE = Number.parseFloat(__env__('BC_RECAPTCHA_MIN_S
 export const TIMEZONE = __env__('BC_TIMEZONE', false, 'UTC')
 
 /**
- * IP geolocation provider: ipinfo or internetdata.
+ * IP geolocation provider: ipinfo, internetdata, or ip2location.
  * Default is ipinfo.
  *
  * @type {string}
@@ -507,6 +507,14 @@ export const IP_GEOLOCATION_PROVIDER = __env__('BC_IP_GEOLOCATION_PROVIDER', fal
  * @type {string}
  */
 export const INTERNETDATA_API_KEY = __env__('BC_INTERNETDATA_API_KEY', false)
+
+/**
+ * ip2location.io API key.
+ * Optional, country lookups work without one (up to 1,000 queries/day keyless).
+ *
+ * @type {string}
+ */
+export const IP2LOCATION_API_KEY = __env__('BC_IP2LOCATION_API_KEY', false)
 
 /**
  * ipinfo.io API key.
