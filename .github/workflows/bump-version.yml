@@ -23,6 +23,10 @@ on:
 permissions:
   contents: write       # Needed to push commits back
 
+concurrency:
+  group: main-branch-push
+  cancel-in-progress: false
+
 jobs:
   bump-version:
     runs-on: windows-latest
@@ -115,8 +119,30 @@ jobs:
           } else {
               git add --all
               git commit -m "chore: bump version from $env:VERSION to $env:NEXT_VERSION"
-              git pull origin main --rebase
-              git push origin main
+
+              $maxAttempts = 5
+              $pushed = $false
+              for ($i = 1; $i -le $maxAttempts; $i++) {
+                  git pull origin main --rebase
+                  if ($LASTEXITCODE -ne 0) {
+                      Write-Error "Rebase failed."
+                      exit 1
+                  }
+
+                  git push origin main
+                  if ($LASTEXITCODE -eq 0) {
+                      $pushed = $true
+                      break
+                  }
+
+                  Write-Warning "Push failed (attempt $i/$maxAttempts), retrying..."
+                  Start-Sleep -Seconds 2
+              }
+
+              if (-not $pushed) {
+                  Write-Error "Failed to push after $maxAttempts attempts."
+                  exit 1
+              }
           }
 
       # 4. Bump version on demo branch
@@ -138,6 +164,28 @@ jobs:
           } else {
               git add --all
               git commit -m "chore: bump version from $env:VERSION to $env:NEXT_VERSION"
-              git pull origin demo --rebase
-              git push origin demo
+
+              $maxAttempts = 5
+              $pushed = $false
+              for ($i = 1; $i -le $maxAttempts; $i++) {
+                  git pull origin demo --rebase
+                  if ($LASTEXITCODE -ne 0) {
+                      Write-Error "Rebase failed on demo branch."
+                      exit 1
+                  }
+
+                  git push origin demo
+                  if ($LASTEXITCODE -eq 0) {
+                      $pushed = $true
+                      break
+                  }
+
+                  Write-Warning "Push failed on demo branch (attempt $i/$maxAttempts), retrying..."
+                  Start-Sleep -Seconds 2
+              }
+
+              if (-not $pushed) {
+                  Write-Error "Failed to push to demo branch after $maxAttempts attempts."
+                  exit 1
+              }
           }
