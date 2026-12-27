@@ -1,5 +1,20 @@
 # Releases
 
+## [BookCars 10.0](https://github.com/aelassas/bookcars/releases/tag/v10.0) – 2026-12-27
+
+* feat(backend): add internetdata as an IP geolocation provider (#155, by @UmanShahzad)
+* feat(backend): add ip2location as an IP geolocation provider (#156, by @kim-ip2location)
+* ci(release.yml): prevent push race conditions and detached HEAD checkout
+* ci(bump-version.yml): prevent push race conditions with concurrency and retry loop
+
+### Assets
+- [bookcars-10.0.apk](https://github.com/aelassas/bookcars/releases/download/v10.0/bookcars-10.0.apk) (114.54 MB)
+- [bookcars-db.zip](https://github.com/aelassas/bookcars/releases/download/v10.0/bookcars-db.zip) (8.64 MB)
+
+### Source Code
+- [Source code (zip)](https://api.github.com/repos/aelassas/bookcars/zipball/v10.0)
+- [Source code (tar)](https://api.github.com/repos/aelassas/bookcars/tarball/v10.0)
+
 ## [BookCars 9.9](https://github.com/aelassas/bookcars/releases/tag/v9.9) – 2026-12-16
 
 * fix(frontend): show OpenStreetMap attribution on maps (#153, by @mg222)
