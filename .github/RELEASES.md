@@ -1,5 +1,17 @@
 # Releases
 
+## [BookCars 10.1](https://github.com/aelassas/bookcars/releases/tag/v10.1) – 2026-12-30
+
+* fix(security): prevent Stripe and PayPal payment replay across bookings ([GHSA-2472-gh7w-jvw7](https://github.com/aelassas/bookcars/security/advisories/GHSA-2472-gh7w-jvw7), reported by @hey-research-lab)
+
+### Assets
+- [bookcars-10.1.apk](https://github.com/aelassas/bookcars/releases/download/v10.1/bookcars-10.1.apk) (114.54 MB)
+- [bookcars-db.zip](https://github.com/aelassas/bookcars/releases/download/v10.1/bookcars-db.zip) (8.64 MB)
+
+### Source Code
+- [Source code (zip)](https://api.github.com/repos/aelassas/bookcars/zipball/v10.1)
+- [Source code (tar)](https://api.github.com/repos/aelassas/bookcars/tarball/v10.1)
+
 ## [BookCars 10.0](https://github.com/aelassas/bookcars/releases/tag/v10.0) – 2026-12-27
 
 * feat(backend): add internetdata as an IP geolocation provider (#155, by @UmanShahzad)
