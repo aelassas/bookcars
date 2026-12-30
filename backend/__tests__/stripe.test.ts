@@ -725,6 +725,139 @@ describe('POST /api/check-checkout-session/:sessionId', () => {
   })
 })
 
+describe('POST /api/check-checkout-session/:sessionId (payment replay protection)', () => {
+  it('saves paymentIntentId and refuses to reuse the same payment for another booking', async () => {
+    const baseCurrency = env.BASE_CURRENCY.toLowerCase()
+    const sessionId = nanoid()
+    const reusedSessionId = nanoid()
+    const paymentIntentId = `pi_replay_${nanoid()}`
+    const expireAt = new Date()
+    expireAt.setSeconds(expireAt.getSeconds() + env.BOOKING_EXPIRE_AT)
+    const from1 = new Date()
+    from1.setDate(from1.getDate() + 10)
+    const to1 = new Date(from1)
+    to1.setDate(to1.getDate() + 3)
+    const from2 = new Date(from1)
+    from2.setDate(from2.getDate() + 10)
+    const to2 = new Date(from2)
+    to2.setDate(to2.getDate() + 3)
+
+    const supplierName = nanoid()
+    const supplierId = await testHelper.createSupplier(`${supplierName}@test.bookcars.ma`, supplierName)
+    const driver = new User({
+      fullName: 'driver',
+      email: testHelper.GetRandomEmail(),
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+    })
+    await driver.save()
+
+    const car = new Car({
+      name: 'BMW X1',
+      supplier: supplierId,
+      minimumAge: 21,
+      locations: [testHelper.GetRandromObjectId()],
+      dailyPrice: 100,
+      deposit: 500,
+      available: true,
+      type: bookcarsTypes.CarType.Diesel,
+      gearbox: bookcarsTypes.GearboxType.Automatic,
+      aircon: true,
+      seats: 5,
+      doors: 4,
+      fuelPolicy: bookcarsTypes.FuelPolicy.FreeTank,
+      mileage: -1,
+      cancellation: 0,
+      amendments: 0,
+      theftProtection: 0,
+      collisionDamageWaiver: 0,
+      fullInsurance: 0,
+      additionalDriver: 0,
+      range: bookcarsTypes.CarRange.Midi,
+      multimedia: [],
+    })
+    await car.save()
+
+    const locationId = await testHelper.createLocation('location en', 'location fr', testHelper.GetRandromObjectIdAsString())
+
+    const firstBooking = new Booking({
+      supplier: supplierId,
+      car: car._id.toString(),
+      driver: driver._id.toString(),
+      pickupLocation: locationId,
+      dropOffLocation: locationId,
+      from: from1,
+      to: to1,
+      status: bookcarsTypes.BookingStatus.Void,
+      expireAt,
+      price: 300,
+      sessionId,
+    })
+    const secondBooking = new Booking({
+      supplier: supplierId,
+      car: car._id.toString(),
+      driver: driver._id.toString(),
+      pickupLocation: locationId,
+      dropOffLocation: locationId,
+      from: from2,
+      to: to2,
+      status: bookcarsTypes.BookingStatus.Void,
+      expireAt,
+      price: 300,
+      sessionId: reusedSessionId,
+    })
+
+    try {
+      await firstBooking.save()
+      await secondBooking.save()
+
+      jest.resetModules()
+      await jest.unstable_mockModule('../src/payment/stripe.js', () => ({
+        default: {
+          checkout: {
+            sessions: {
+              retrieve: jest.fn(() => Promise.resolve({
+                payment_status: 'paid',
+                amount_total: 30000,
+                currency: baseCurrency,
+                payment_intent: paymentIntentId,
+              })),
+            },
+          },
+        },
+      }))
+
+      // First booking succeeds and stores paymentIntentId
+      let res = await request(app)
+        .post(`/api/check-checkout-session/${sessionId}`)
+      expect(res.statusCode).toBe(200)
+      const paidFirst = await Booking.findById(firstBooking._id)
+      expect(paidFirst?.status).toBe(bookcarsTypes.BookingStatus.Paid)
+      expect(paidFirst?.paymentIntentId).toBe(paymentIntentId)
+
+      // Second booking with the same paymentIntentId is rejected
+      res = await request(app)
+        .post(`/api/check-checkout-session/${reusedSessionId}`)
+      expect(res.statusCode).toBe(400)
+      expect(res.text).toBe('This payment has already been used')
+
+      const unpaidSecond = await Booking.findById(secondBooking._id)
+      expect(unpaidSecond?.status).toBe(bookcarsTypes.BookingStatus.Void)
+      expect(unpaidSecond?.paymentIntentId).toBeUndefined()
+    } finally {
+      await testHelper.deleteNotifications(firstBooking._id.toString())
+      await testHelper.deleteNotifications(secondBooking._id.toString())
+      await Booking.deleteMany({ _id: { $in: [firstBooking._id, secondBooking._id] } })
+      await car.deleteOne()
+      await driver.deleteOne()
+      await Notification.deleteMany({ user: driver._id.toString() })
+      await NotificationCounter.deleteMany({ user: driver._id.toString() })
+      await testHelper.deleteLocation(locationId)
+      await testHelper.deleteSupplier(supplierId)
+    }
+  })
+})
+
 describe('POST /api/create-payment-intent', () => {
   it('should create payment intents', async () => {
     jest.resetModules()

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express'
+import mongoose from 'mongoose'
 import i18n from '../lang/i18n'
 import * as logger from '../utils/logger'
 import * as bookcarsTypes from ':bookcars-types'
@@ -161,6 +162,13 @@ export const checkPayPalOrder = async (req: Request, res: Response) => {
     // (Set BookingStatus to Paid and remove expireAt TTL index)
     //
     if (order.status === 'COMPLETED') {
+      // One PayPal order pays for one booking.
+      if (await Booking.exists({ _id: { $ne: booking._id }, paypalOrderId: orderId })) {
+        logger.error(`[paypal.checkPayPalOrder] Order ${orderId} has already been used`)
+        res.status(400).send('This payment has already been used')
+        return
+      }
+
       captureId = purchaseUnit?.payments?.captures?.[0]?.id
       booking.paypalOrderId = orderId
       booking.expireAt = undefined
@@ -237,6 +245,11 @@ export const checkPayPalOrder = async (req: Request, res: Response) => {
     await booking.deleteOne()
     res.status(400).send(order.status)
   } catch (err) {
+    if (err instanceof mongoose.mongo.MongoServerError && err.code === 11000) {
+      logger.error(`[paypal.checkPayPalOrder] Duplicate paypalOrderId ${req.params.orderId}`)
+      res.status(400).send('This payment has already been used')
+      return
+    }
     if (err instanceof BookingConflictError) {
       if (!captureId) {
         logger.error('[paypal.checkPayPalOrder] Completed order has no capture id', req.params.orderId)

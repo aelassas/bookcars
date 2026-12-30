@@ -612,7 +612,7 @@ describe('POST /api/checkout', () => {
     // Clean up previous test bookings for CAR1_ID so date availability checks pass
     await Booking.deleteMany({ car: CAR1_ID, _id: { $ne: BOOKING_ID } })
     payload.paymentIntentId = undefined
-    payload.sessionId = 'xxxxxxxxxxxxxx'
+    payload.sessionId = nanoid()
     res = await request(app)
       .post('/api/checkout')
       .set(env.X_ACCESS_TOKEN, DRIVER1_TOKEN)
@@ -630,6 +630,7 @@ describe('POST /api/checkout', () => {
     driver = await User.findById(DRIVER1_ID)
     driver!.verified = false
     await driver!.save()
+    payload.sessionId = nanoid()
     res = await request(app)
       .post('/api/checkout')
       .set(env.X_ACCESS_TOKEN, DRIVER1_TOKEN)
@@ -643,6 +644,7 @@ describe('POST /api/checkout', () => {
 
     // test success (checkout session with no additional driver)
     payload.booking!.additionalDriver = false
+    payload.sessionId = nanoid()
     res = await request(app)
       .post('/api/checkout')
       .set(env.X_ACCESS_TOKEN, DRIVER1_TOKEN)
@@ -670,6 +672,7 @@ describe('POST /api/checkout', () => {
 
     // test success (payLater with new driver with no license)
     payload.payLater = true
+    payload.sessionId = undefined
     payload.driver = {
       fullName: 'driver2',
       email: testHelper.GetRandomEmail(),
@@ -1064,6 +1067,55 @@ describe('POST /api/checkout', () => {
 
     expect(fulfilled).toHaveLength(1)
     await Booking.deleteMany({ paymentIntentId })
+  })
+
+  it('rejects reuse of an existing checkout sessionId', async () => {
+    const sessionId = `cs_replay_${nanoid()}`
+    const payload: bookcarsTypes.CheckoutPayload = {
+      booking: {
+        supplier: SUPPLIER_ID,
+        car: CAR1_ID,
+        driver: DRIVER1_ID,
+        pickupLocation: LOCATION_ID,
+        dropOffLocation: LOCATION_ID,
+        from: new Date(2028, 4, 1),
+        to: new Date(2028, 4, 4),
+        status: bookcarsTypes.BookingStatus.Void,
+        cancellation: false,
+        amendments: false,
+        theftProtection: false,
+        collisionDamageWaiver: false,
+        fullInsurance: false,
+        price: 234,
+        additionalDriver: false,
+      },
+      payLater: false,
+      sessionId,
+    }
+
+    const firstRes = await request(app)
+      .post('/api/checkout')
+      .set(env.X_ACCESS_TOKEN, DRIVER1_TOKEN)
+      .send(payload)
+    expect(firstRes.statusCode).toBe(200)
+
+    try {
+      const secondRes = await request(app)
+        .post('/api/checkout')
+        .set(env.X_ACCESS_TOKEN, DRIVER1_TOKEN)
+        .send({
+          ...payload,
+          booking: {
+            ...payload.booking,
+            from: new Date(2028, 4, 10),
+            to: new Date(2028, 4, 13),
+          },
+        })
+      expect(secondRes.statusCode).toBe(400)
+      expect(secondRes.text).toBe('This checkout session has already been used')
+    } finally {
+      await Booking.deleteOne({ _id: firstRes.body.bookingId })
+    }
   })
 
   it.each([

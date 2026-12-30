@@ -313,6 +313,15 @@ export const checkout = async (req: Request, res: Response) => {
       }
     }
 
+    if (!checkoutPaymentIntentId && body.sessionId) {
+      const existingSessionBooking = await Booking.exists({ sessionId: body.sessionId })
+      if (existingSessionBooking) {
+        logger.error(`[booking.checkout] Checkout session ${body.sessionId} has already been used`)
+        res.status(400).send('This checkout session has already been used')
+        return
+      }
+    }
+
     // Verify car existence
     if (typeof bookingInput.car !== 'string' || !helper.isValidObjectId(bookingInput.car)) {
       res.status(400).send('Invalid car')

@@ -713,3 +713,130 @@ describe('POST /api/check-paypal-order/:bookingId/:orderId (failing notification
     }
   })
 })
+
+describe('POST /api/check-paypal-order/:bookingId/:orderId (payment replay protection)', () => {
+  it('refuses to reuse the same PayPal orderId for another booking', async () => {
+    const expireAt = new Date()
+    expireAt.setSeconds(expireAt.getSeconds() + env.BOOKING_EXPIRE_AT)
+    const from1 = new Date()
+    from1.setDate(from1.getDate() + 10)
+    const to1 = new Date(from1)
+    to1.setDate(to1.getDate() + 3)
+    const from2 = new Date(from1)
+    from2.setDate(from2.getDate() + 10)
+    const to2 = new Date(from2)
+    to2.setDate(to2.getDate() + 3)
+
+    const supplierName = nanoid()
+    const supplierId = await testHelper.createSupplier(`${supplierName}@test.bookcars.ma`, supplierName)
+    const driver = new User({
+      fullName: 'driver',
+      email: testHelper.GetRandomEmail(),
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+    })
+    await driver.save()
+
+    const car = new Car({
+      name: 'BMW X1',
+      supplier: supplierId,
+      minimumAge: 21,
+      locations: [testHelper.GetRandromObjectId()],
+      dailyPrice: 100,
+      deposit: 500,
+      available: true,
+      type: bookcarsTypes.CarType.Diesel,
+      gearbox: bookcarsTypes.GearboxType.Automatic,
+      aircon: true,
+      seats: 5,
+      doors: 4,
+      fuelPolicy: bookcarsTypes.FuelPolicy.FreeTank,
+      mileage: -1,
+      cancellation: 0,
+      amendments: 0,
+      theftProtection: 0,
+      collisionDamageWaiver: 0,
+      fullInsurance: 0,
+      additionalDriver: 0,
+      range: bookcarsTypes.CarRange.Midi,
+      multimedia: [],
+    })
+    await car.save()
+
+    const locationId = await testHelper.createLocation('location en', 'location fr', testHelper.GetRandromObjectIdAsString())
+
+    const firstBooking = new Booking({
+      supplier: supplierId,
+      car: car._id.toString(),
+      driver: driver._id.toString(),
+      pickupLocation: locationId,
+      dropOffLocation: locationId,
+      from: from1,
+      to: to1,
+      status: bookcarsTypes.BookingStatus.Void,
+      expireAt,
+      price: 300,
+    })
+    const secondBooking = new Booking({
+      supplier: supplierId,
+      car: car._id.toString(),
+      driver: driver._id.toString(),
+      pickupLocation: locationId,
+      dropOffLocation: locationId,
+      from: from2,
+      to: to2,
+      status: bookcarsTypes.BookingStatus.Void,
+      expireAt,
+      price: 300,
+    })
+
+    const orderId = nanoid()
+    try {
+      await firstBooking.save()
+      await secondBooking.save()
+
+      mockGetOrder.mockImplementation(() => Promise.resolve({
+        status: 'COMPLETED',
+        purchase_units: [
+          {
+            amount: {
+              value: '300.00',
+              currency_code: env.BASE_CURRENCY,
+            },
+            payments: {
+              captures: [{ id: 'CAPTURE-REPLAY' }],
+            },
+          },
+        ],
+      }))
+
+      // First booking succeeds and stores paypalOrderId
+      let res = await request(app)
+        .post(`/api/check-paypal-order/${firstBooking._id.toString()}/${orderId}`)
+      expect(res.statusCode).toBe(200)
+      const paidFirst = await Booking.findById(firstBooking._id)
+      expect(paidFirst?.status).toBe(bookcarsTypes.BookingStatus.Paid)
+      expect(paidFirst?.paypalOrderId).toBe(orderId)
+
+      // Second booking with the same paypalOrderId is rejected
+      res = await request(app)
+        .post(`/api/check-paypal-order/${secondBooking._id.toString()}/${orderId}`)
+      expect(res.statusCode).toBe(400)
+      expect(res.text).toBe('This payment has already been used')
+
+      const unpaidSecond = await Booking.findById(secondBooking._id)
+      expect(unpaidSecond?.status).toBe(bookcarsTypes.BookingStatus.Void)
+      expect(unpaidSecond?.paypalOrderId).toBeUndefined()
+    } finally {
+      await testHelper.deleteNotifications(firstBooking._id.toString())
+      await testHelper.deleteNotifications(secondBooking._id.toString())
+      await Booking.deleteMany({ _id: { $in: [firstBooking._id, secondBooking._id] } })
+      await car.deleteOne()
+      await driver.deleteOne()
+      await Notification.deleteMany({ user: driver._id.toString() })
+      await NotificationCounter.deleteMany({ user: driver._id.toString() })
+      await testHelper.deleteLocation(locationId)
+      await testHelper.deleteSupplier(supplierId)
+    }
+  })
+})
