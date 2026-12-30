@@ -1,7 +1,7 @@
 {
   "name": "bookcars-mobile",
   "description": "Mobile app for BookCars (customer app)",
-  "version": "10.1.0",
+  "version": "10.2.0",
   "main": "expo-router/entry",
   "scripts": {
     "install:dependencies": "cd ../packages/currency-converter && npm i && cd ../bookcars-helper && npm i",
