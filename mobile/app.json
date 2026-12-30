@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "BookCars",
-    "version": "10.1.0",
+    "version": "10.2.0",
     "scheme": "bookcars",
     "slug": "bookcars",
     "icon": "./assets/icon.png",
@@ -13,7 +13,7 @@
       "image": "./assets/splash.png"
     },
     "android": {
-      "versionCode": 1010,
+      "versionCode": 1020,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png"
       },
@@ -24,7 +24,7 @@
       "backgroundColor": "#00000000"
     },
     "ios": {
-      "buildNumber": "10.1.0",
+      "buildNumber": "10.2.0",
       "supportsTablet": true,
       "icon": "./assets/icon.png",
       "bundleIdentifier": "com.bookcars",
