@@ -15,6 +15,7 @@ import Booking from '../models/Booking'
 import Car from '../models/Car'
 import DateBasedPrice from '../models/DateBasedPrice'
 import * as helper from '../utils/helper'
+import * as fileHelper from '../utils/fileHelper'
 import * as logger from '../utils/logger'
 import { BOOKING_RESERVATION_STATUSES } from '../utils/bookingReservationHelper'
 import Location from '../models/Location'
@@ -184,21 +185,13 @@ export const deleteSupplier = async (req: Request, res: Response) => {
     if (supplier) {
       await User.deleteOne({ _id: id })
 
-      if (supplier.avatar) {
-        const avatar = path.join(env.CDN_USERS, supplier.avatar)
-        if (await helper.pathExists(avatar)) {
-          await asyncFs.unlink(avatar)
-        }
+      if (supplier.avatar && !supplier.avatar.startsWith('http')) {
+        await fileHelper.safeUnlink(env.CDN_USERS, supplier.avatar, 'supplier.delete')
       }
 
       if (supplier.contracts && supplier.contracts.length > 0) {
         for (const contract of supplier.contracts) {
-          if (contract.file) {
-            const file = path.join(env.CDN_CONTRACTS, contract.file)
-            if (await helper.pathExists(file)) {
-              await asyncFs.unlink(file)
-            }
-          }
+          await fileHelper.safeUnlink(env.CDN_CONTRACTS, contract.file, 'supplier.delete')
         }
       }
 
@@ -221,12 +214,7 @@ export const deleteSupplier = async (req: Request, res: Response) => {
           await DateBasedPrice.deleteMany({ _id: { $in: car.dateBasedPrices } })
         }
 
-        if (car.image) {
-          const image = path.join(env.CDN_CARS, car.image)
-          if (await helper.pathExists(image)) {
-            await asyncFs.unlink(image)
-          }
-        }
+        await fileHelper.safeUnlink(env.CDN_CARS, car.image, 'supplier.delete')
       }
     } else {
       res.sendStatus(204)
@@ -831,13 +819,16 @@ export const createContract = async (req: Request, res: Response) => {
       throw new Error('Language not valid')
     }
 
-    const filename = `${nanoid()}_${language}${path.extname(req.file.originalname)}`
-    const filepath = path.join(env.CDN_TEMP_CONTRACTS, filename)
-
-    // security check: restrict allowed extensions
-    const ext = path.extname(filename)
-    if (!env.allowedContractExtensions.includes(ext.toLowerCase())) {
+    const ext = path.extname(req.file.originalname).toLowerCase()
+    if (!env.allowedContractExtensions.includes(ext)) {
       res.status(400).send('Invalid contract file type')
+      return
+    }
+
+    const filename = `${nanoid()}_${language}${ext}`
+    const filepath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_CONTRACTS, filename)
+    if (!filepath) {
+      res.status(400).send('Invalid contract filename')
       return
     }
 
@@ -893,23 +884,21 @@ export const updateContract = async (req: Request, res: Response) => {
     const supplier = await User.findOne({ _id: id, type: bookcarsTypes.UserType.Supplier })
 
     if (supplier) {
-      const contract = supplier.contracts?.find((c) => c.language === language)
-      if (contract?.file) {
-        const contractFile = path.join(env.CDN_CONTRACTS, contract.file)
-        if (await helper.pathExists(contractFile)) {
-          await asyncFs.unlink(contractFile)
-        }
-      }
-
-      const filename = `${supplier._id}_${language}${path.extname(file.originalname)}`
-      const filepath = path.join(env.CDN_CONTRACTS, filename)
-
-      // security check: restrict allowed extensions
-      const ext = path.extname(filename)
-      if (!env.allowedContractExtensions.includes(ext.toLowerCase())) {
+      const ext = path.extname(file.originalname).toLowerCase()
+      if (!env.allowedContractExtensions.includes(ext)) {
         res.status(400).send('Invalid contract file type')
         return
       }
+
+      const filename = `${supplier._id}_${language}${ext}`
+      const filepath = fileHelper.resolveSafeFilePath(env.CDN_CONTRACTS, filename)
+      if (!filepath) {
+        res.status(400).send('Invalid contract destination')
+        return
+      }
+
+      const contract = supplier.contracts?.find((c) => c.language === language)
+      await fileHelper.safeUnlink(env.CDN_CONTRACTS, contract?.file, 'supplier.updateContract')
 
       await asyncFs.writeFile(filepath, file.buffer)
       if (!contract) {
@@ -962,16 +951,13 @@ export const deleteContract = async (req: Request, res: Response) => {
       return
     }
     // end of security check
-    
+
     const supplier = await User.findOne({ _id: id, type: bookcarsTypes.UserType.Supplier })
 
     if (supplier) {
       const contract = supplier.contracts?.find((c) => c.language === language)
       if (contract?.file) {
-        const contractFile = path.join(env.CDN_CONTRACTS, contract.file)
-        if (await helper.pathExists(contractFile)) {
-          await asyncFs.unlink(contractFile)
-        }
+        await fileHelper.safeUnlink(env.CDN_CONTRACTS, contract.file, 'supplier.deleteContract')
         contract.file = null
       }
 
@@ -999,19 +985,11 @@ export const deleteTempContract = async (req: Request, res: Response) => {
   const { file } = req.params as { file: string }
 
   try {
-    // prevent null bytes
-    if (file.includes('\0')) {
-      res.status(400).send('Invalid filename')
-      return
-    }
+    const targetPath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_CONTRACTS, file)
 
-    const baseDir = path.resolve(env.CDN_TEMP_CONTRACTS)
-    const targetPath = path.resolve(baseDir, file)
-
-    // critical security check: prevent directory traversal
-    if (!targetPath.startsWith(baseDir + path.sep)) {
-      logger.warn(`Directory traversal attempt: ${file}`)
-      res.status(403).send('Forbidden')
+    if (!targetPath) {
+      logger.warn(`[supplier.deleteTempContract] Invalid target path for file: ${file}`)
+      res.sendStatus(403)
       return
     }
 

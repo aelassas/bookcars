@@ -6,6 +6,7 @@ import mongoose from 'mongoose'
 import { Request, Response } from 'express'
 import * as bookcarsTypes from ':bookcars-types'
 import * as helper from '../utils/helper'
+import * as fileHelper from '../utils/fileHelper'
 import * as env from '../config/env.config'
 import i18n from '../lang/i18n'
 import Location from '../models/Location'
@@ -116,11 +117,22 @@ export const create = async (req: Request, res: Response) => {
   } = body
 
   try {
+    let sourcePath: string | null = null
+    let imageExt = ''
     if (image) {
-      const _image = path.join(env.CDN_TEMP_LOCATIONS, image)
-
-      if (!(await helper.pathExists(_image))) {
-        throw new Error(`Location image not found: ${_image}`)
+      sourcePath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_LOCATIONS, image)
+      if (!sourcePath) {
+        logger.warn(`[location.create] Directory traversal attempt (image): ${image}`)
+        res.status(400).send('Invalid image filename')
+        return
+      }
+      if (!(await helper.pathExists(sourcePath))) {
+        throw new Error(`Location image not found: ${image}`)
+      }
+      imageExt = path.extname(image).toLowerCase()
+      if (!env.allowedImageExtensions.includes(imageExt)) {
+        res.status(400).send('Invalid image type')
+        return
       }
     }
 
@@ -153,61 +165,20 @@ export const create = async (req: Request, res: Response) => {
     })
     await location.save()
 
-    if (image) {
-      // -----------------------------
-      // 1. Sanitize filename
-      // -----------------------------
-      const safeImage = path.basename(image)
-
-      // If basename changed it, it's a traversal attempt
-      if (safeImage !== image) {
-        logger.warn(`[location.create] Directory traversal attempt (image): ${image}`)
-        res.status(400).send('Invalid image filename')
+    if (sourcePath && imageExt) {
+      const filename = `${location._id}_${Date.now()}${imageExt}`
+      const newPath = fileHelper.resolveSafeFilePath(env.CDN_LOCATIONS, filename)
+      if (!newPath) {
+        await LocationValue.deleteMany({ _id: { $in: values } })
+        await ParkingSpot.deleteMany({ _id: { $in: parkingSpots } })
+        await Location.deleteOne({ _id: location._id })
+        logger.warn(`[location.create] Image destination path escape attempt: ${filename}`)
+        res.status(400).send('Invalid image destination')
         return
       }
-
-      const tempDir = path.resolve(env.CDN_TEMP_LOCATIONS)
-      const locationsDir = path.resolve(env.CDN_LOCATIONS)
-
-      const sourcePath = path.resolve(tempDir, safeImage)
-
-      // -----------------------------
-      // 2. Ensure source stays inside temp directory
-      // -----------------------------
-      if (!sourcePath.startsWith(tempDir + path.sep)) {
-        logger.warn(`[location.create] Image source path escape attempt: ${sourcePath}`)
-        res.status(400).send('Invalid image path')
-        return
-      }
-
-      if (await helper.pathExists(sourcePath)) {
-        const ext = path.extname(safeImage).toLowerCase()
-
-        // -----------------------------
-        // 3. Restrict allowed image extensions
-        // -----------------------------
-        if (!env.allowedImageExtensions.includes(ext)) {
-          res.status(400).send('Invalid image type')
-          return
-        }
-
-        const filename = `${location._id}_${Date.now()}${ext}`
-        const newPath = path.resolve(locationsDir, filename)
-
-        // -----------------------------
-        // 4. Ensure destination stays inside locations directory
-        // -----------------------------
-        if (!newPath.startsWith(locationsDir + path.sep)) {
-          logger.warn(`[location.create] Image destination path escape attempt: ${newPath}`)
-          res.status(400).send('Invalid image destination')
-          return
-        }
-
-        await asyncFs.rename(sourcePath, newPath)
-
-        location.image = filename
-        await location.save()
-      }
+      await asyncFs.rename(sourcePath, newPath)
+      location.image = filename
+      await location.save()
     }
 
     res.send(location)
@@ -399,12 +370,7 @@ export const deleteLocation = async (req: Request, res: Response) => {
       await ParkingSpot.deleteMany({ _id: { $in: parkingSpots } })
     }
 
-    if (location.image) {
-      const image = path.join(env.CDN_LOCATIONS, location.image)
-      if (await helper.pathExists(image)) {
-        await asyncFs.unlink(image)
-      }
-    }
+    await fileHelper.safeUnlink(env.CDN_LOCATIONS, location.image, 'location.delete')
 
     res.sendStatus(200)
   } catch (err) {
@@ -758,13 +724,18 @@ export const createImage = async (req: Request, res: Response) => {
       throw new Error('[location.createImage] req.file not found')
     }
 
-    const filename = `${helper.getFilenameWithoutExtension(req.file.originalname)}_${nanoid()}_${Date.now()}${path.extname(req.file.originalname)}`
-    const filepath = path.join(env.CDN_TEMP_LOCATIONS, filename)
-
-    // security check: restrict allowed extensions
-    const ext = path.extname(filename)
-    if (!env.allowedImageExtensions.includes(ext.toLowerCase())) {
+    const ext = path.extname(req.file.originalname).toLowerCase()
+    if (!env.allowedImageExtensions.includes(ext)) {
       res.status(400).send('Invalid location image file type')
+      return
+    }
+
+    const baseName = path.basename(helper.getFilenameWithoutExtension(req.file.originalname))
+    const filename = `${baseName}_${nanoid()}_${Date.now()}${ext}`
+    const filepath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_LOCATIONS, filename)
+    if (!filepath) {
+      logger.warn(`[location.createImage] Invalid location image filename: ${filename}`)
+      res.status(400).send('Invalid location image filename')
       return
     }
 
@@ -815,23 +786,20 @@ export const updateImage = async (req: Request, res: Response) => {
       }
       // end of security check
 
-      if (location.image) {
-        const image = path.join(env.CDN_LOCATIONS, location.image)
-        if (await helper.pathExists(image)) {
-          await asyncFs.unlink(image)
-        }
-      }
-
-      const filename = `${location._id}_${Date.now()}${path.extname(file.originalname)}`
-      const filepath = path.join(env.CDN_LOCATIONS, filename)
-
-      // security check: restrict allowed extensions
-      const ext = path.extname(filename)
-      if (!env.allowedImageExtensions.includes(ext.toLowerCase())) {
+      const ext = path.extname(file.originalname).toLowerCase()
+      if (!env.allowedImageExtensions.includes(ext)) {
         res.status(400).send('Invalid location image file type')
         return
       }
 
+      const filename = `${location._id}_${Date.now()}${ext}`
+      const filepath = fileHelper.resolveSafeFilePath(env.CDN_LOCATIONS, filename)
+      if (!filepath) {
+        res.status(400).send('Invalid location image destination')
+        return
+      }
+
+      await fileHelper.safeUnlink(env.CDN_LOCATIONS, location.image, 'location.updateImage')
       await asyncFs.writeFile(filepath, file.buffer)
       location.image = filename
       await location.save()
@@ -880,12 +848,7 @@ export const deleteImage = async (req: Request, res: Response) => {
       }
       // end of security check
 
-      if (location.image) {
-        const image = path.join(env.CDN_LOCATIONS, location.image)
-        if (await helper.pathExists(image)) {
-          await asyncFs.unlink(image)
-        }
-      }
+      await fileHelper.safeUnlink(env.CDN_LOCATIONS, location.image, 'location.deleteImage')
       location.image = null
 
       await location.save()
@@ -913,19 +876,11 @@ export const deleteTempImage = async (req: Request, res: Response) => {
   const { image } = req.params as { image: string }
 
   try {
-    // prevent null bytes
-    if (image.includes('\0')) {
-      res.status(400).send('Invalid filename')
-      return
-    }
+    const targetPath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_LOCATIONS, image)
 
-    const baseDir = path.resolve(env.CDN_TEMP_LOCATIONS)
-    const targetPath = path.resolve(baseDir, image)
-
-    // critical security check: prevent directory traversal
-    if (!targetPath.startsWith(baseDir + path.sep)) {
-      logger.warn(`Directory traversal attempt: ${image}`)
-      res.status(403).send('Forbidden')
+    if (!targetPath) {
+      logger.warn(`[location.deleteTempImage] Invalid target path for image: ${image}`)
+      res.sendStatus(403)
       return
     }
 

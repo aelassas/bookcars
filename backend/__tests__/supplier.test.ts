@@ -1182,3 +1182,38 @@ describe('Contract authorization security', () => {
     expect((await User.findById(SUPPLIER2_ID))?.contracts?.find((c) => c.language === 'en')?.file).toBeNull()
   })
 })
+
+describe('Supplier contract file validation and path traversal security', () => {
+  it('should reject disallowed extensions and traversal attempts on contract endpoints', async () => {
+    const token = await testHelper.signinAsAdmin()
+    const badFile = path.join(env.CDN_TEMP_CONTRACTS, `bad-${nanoid(6)}.exe`)
+    await asyncFs.writeFile(badFile, 'not a contract')
+
+    try {
+      // create-contract: disallowed extension
+      let res = await request(app)
+        .post('/api/create-contract/en')
+        .set(env.X_ACCESS_TOKEN, token)
+        .attach('file', badFile)
+      expect(res.statusCode).toBe(400)
+
+      // update-contract: disallowed extension
+      res = await request(app)
+        .post(`/api/update-contract/${SUPPLIER1_ID}/en`)
+        .set(env.X_ACCESS_TOKEN, token)
+        .attach('file', badFile)
+      expect(res.statusCode).toBe(400)
+
+      // delete-temp-contract: traversal
+      res = await request(app)
+        .post('/api/delete-temp-contract/..%2Fsecret.pdf')
+        .set(env.X_ACCESS_TOKEN, token)
+      expect(res.statusCode).toBe(403)
+    } finally {
+      if (await helper.pathExists(badFile)) {
+        await asyncFs.unlink(badFile)
+      }
+      await testHelper.signout(token)
+    }
+  })
+})

@@ -810,3 +810,67 @@ describe('Location image authorization security', () => {
     }
   })
 })
+
+describe('Location file validation and path traversal security', () => {
+  it('should reject path traversal and invalid image extensions on location endpoints', async () => {
+    const token = await testHelper.signinAsAdmin()
+    const badFile = `bad-${nanoid(6)}.txt`
+    const badFilePath = path.join(env.CDN_TEMP_LOCATIONS, badFile)
+    await asyncFs.writeFile(badFilePath, 'not an image')
+
+    try {
+      // create-location: traversal image
+      let res = await request(app)
+        .post('/api/create-location')
+        .set(env.X_ACCESS_TOKEN, token)
+        .send({
+          country: countryId,
+          names: [
+            { language: 'en', name: `sec-en-${nanoid(6)}` },
+            { language: 'fr', name: `sec-fr-${nanoid(6)}` },
+          ],
+          image: '../secret.jpg',
+        })
+      expect(res.statusCode).toBe(400)
+
+      // create-location: disallowed extension
+      res = await request(app)
+        .post('/api/create-location')
+        .set(env.X_ACCESS_TOKEN, token)
+        .send({
+          country: countryId,
+          names: [
+            { language: 'en', name: `sec-en-${nanoid(6)}` },
+            { language: 'fr', name: `sec-fr-${nanoid(6)}` },
+          ],
+          image: badFile,
+        })
+      expect(res.statusCode).toBe(400)
+
+      // create-location-image: disallowed extension
+      res = await request(app)
+        .post('/api/create-location-image')
+        .set(env.X_ACCESS_TOKEN, token)
+        .attach('image', badFilePath)
+      expect(res.statusCode).toBe(400)
+
+      // update-location-image: disallowed extension
+      res = await request(app)
+        .post(`/api/update-location-image/${PARENT_LOCATION_ID}`)
+        .set(env.X_ACCESS_TOKEN, token)
+        .attach('image', badFilePath)
+      expect(res.statusCode).toBe(400)
+
+      // delete-temp-location-image: traversal
+      res = await request(app)
+        .post('/api/delete-temp-location-image/..%2Fsecret.jpg')
+        .set(env.X_ACCESS_TOKEN, token)
+      expect(res.statusCode).toBe(403)
+    } finally {
+      if (await helper.pathExists(badFilePath)) {
+        await asyncFs.unlink(badFilePath)
+      }
+      await testHelper.signout(token)
+    }
+  })
+})

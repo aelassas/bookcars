@@ -1468,3 +1468,170 @@ describe('DELETE /api/delete-car/:id', () => {
     await testHelper.signout(token)
   })
 })
+
+describe('Car file validation and path traversal security', () => {
+  it('should reject path traversal and invalid image extensions on car creation', async () => {
+    const token = await testHelper.signinAsAdmin()
+    const basePayload: bookcarsTypes.CreateCarPayload = {
+      loggedUser: SUPPLIER1_ID,
+      name: 'Security Test Car',
+      licensePlate: `SEC-${nanoid(6)}`,
+      supplier: SUPPLIER1_ID,
+      minimumAge: 21,
+      locations: [LOCATION1_ID],
+      dailyPrice: 70,
+      discountedDailyPrice: null,
+      hourlyPrice: null,
+      discountedHourlyPrice: null,
+      biWeeklyPrice: null,
+      discountedBiWeeklyPrice: null,
+      weeklyPrice: null,
+      discountedWeeklyPrice: null,
+      monthlyPrice: null,
+      discountedMonthlyPrice: null,
+      deposit: 500,
+      available: true,
+      type: bookcarsTypes.CarType.Diesel,
+      gearbox: bookcarsTypes.GearboxType.Automatic,
+      aircon: true,
+      image: '../secret.jpg',
+      seats: 5,
+      doors: 4,
+      fuelPolicy: bookcarsTypes.FuelPolicy.FreeTank,
+      mileage: -1,
+      cancellation: 0,
+      amendments: 0,
+      theftProtection: 0,
+      collisionDamageWaiver: 0,
+      fullInsurance: 0,
+      additionalDriver: 0,
+      range: bookcarsTypes.CarRange.Midi,
+      multimedia: [],
+      rating: 4,
+      isDateBasedPrice: false,
+      dateBasedPrices: [],
+    }
+
+    // directory traversal attempt
+    let res = await request(app)
+      .post('/api/create-car')
+      .set(env.X_ACCESS_TOKEN, token)
+      .send(basePayload)
+    expect(res.statusCode).toBe(400)
+
+    // disallowed file extension that actually exists in CDN_TEMP_CARS
+    const badFile = `bad-${nanoid(6)}.txt`
+    const badFilePath = path.join(env.CDN_TEMP_CARS, badFile)
+    await asyncFs.writeFile(badFilePath, 'not an image')
+    try {
+      res = await request(app)
+        .post('/api/create-car')
+        .set(env.X_ACCESS_TOKEN, token)
+        .send({ ...basePayload, image: badFile })
+      expect(res.statusCode).toBe(400)
+    } finally {
+      if (await helper.pathExists(badFilePath)) {
+        await asyncFs.unlink(badFilePath)
+      }
+    }
+
+    await testHelper.signout(token)
+  })
+
+  it('should reject disallowed extensions on create-car-image and update-car-image', async () => {
+    const token = await testHelper.signinAsAdmin()
+    const badFile = path.join(env.CDN_TEMP_CARS, `bad-${nanoid(6)}.txt`)
+    await asyncFs.writeFile(badFile, 'not an image')
+
+    const car = new Car({
+      name: 'Extension Guard Car',
+      supplier: SUPPLIER1_ID,
+      minimumAge: 21,
+      locations: [LOCATION1_ID],
+      dailyPrice: 70,
+      deposit: 500,
+      available: true,
+      type: bookcarsTypes.CarType.Diesel,
+      gearbox: bookcarsTypes.GearboxType.Automatic,
+      aircon: true,
+      image: '',
+      seats: 5,
+      doors: 4,
+      fuelPolicy: bookcarsTypes.FuelPolicy.FreeTank,
+      mileage: -1,
+      cancellation: 0,
+      amendments: 0,
+      theftProtection: 0,
+      collisionDamageWaiver: 0,
+      fullInsurance: 0,
+      additionalDriver: 0,
+      range: bookcarsTypes.CarRange.Midi,
+    })
+    await car.save()
+
+    try {
+      let res = await request(app)
+        .post('/api/create-car-image')
+        .set(env.X_ACCESS_TOKEN, token)
+        .attach('image', badFile)
+      expect(res.statusCode).toBe(400)
+
+      res = await request(app)
+        .post(`/api/update-car-image/${car._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, token)
+        .attach('image', badFile)
+      expect(res.statusCode).toBe(400)
+    } finally {
+      await car.deleteOne()
+      if (await helper.pathExists(badFile)) {
+        await asyncFs.unlink(badFile)
+      }
+      await testHelper.signout(token)
+    }
+  })
+
+  it('should block traversal and unsafe stored image paths on delete', async () => {
+    const token = await testHelper.signinAsAdmin()
+
+    // traversal on delete-temp-car-image
+    let res = await request(app)
+      .post('/api/delete-temp-car-image/..%2Fsecret.jpg')
+      .set(env.X_ACCESS_TOKEN, token)
+    expect(res.statusCode).toBe(403)
+
+    // safeUnlink blocks traversal when deleting a car with an unsafe stored image filename
+    const car = new Car({
+      name: 'Unsafe Image Car',
+      supplier: SUPPLIER1_ID,
+      minimumAge: 21,
+      locations: [LOCATION1_ID],
+      dailyPrice: 70,
+      deposit: 500,
+      available: true,
+      type: bookcarsTypes.CarType.Diesel,
+      gearbox: bookcarsTypes.GearboxType.Automatic,
+      aircon: true,
+      image: '../outside.jpg',
+      seats: 5,
+      doors: 4,
+      fuelPolicy: bookcarsTypes.FuelPolicy.FreeTank,
+      mileage: -1,
+      cancellation: 0,
+      amendments: 0,
+      theftProtection: 0,
+      collisionDamageWaiver: 0,
+      fullInsurance: 0,
+      additionalDriver: 0,
+      range: bookcarsTypes.CarRange.Midi,
+    })
+    await car.save()
+
+    res = await request(app)
+      .delete(`/api/delete-car/${car._id.toString()}`)
+      .set(env.X_ACCESS_TOKEN, token)
+    expect(res.statusCode).toBe(200)
+    expect(await Car.findById(car._id)).toBeNull()
+
+    await testHelper.signout(token)
+  })
+})

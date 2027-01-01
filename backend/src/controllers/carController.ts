@@ -11,6 +11,7 @@ import Car from '../models/Car'
 import i18n from '../lang/i18n'
 import * as env from '../config/env.config'
 import * as helper from '../utils/helper'
+import * as fileHelper from '../utils/fileHelper'
 import * as logger from '../utils/logger'
 import { BOOKING_RESERVATION_STATUSES } from '../utils/bookingReservationHelper'
 import DateBasedPrice from '../models/DateBasedPrice'
@@ -50,8 +51,23 @@ export const create = async (req: Request, res: Response) => {
       throw new Error('Image not found in payload')
     }
 
+    const sourcePath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_CARS, body.image)
+    if (!sourcePath) {
+      logger.warn(`[car.create] Directory traversal attempt (image): ${body.image}`)
+      throw new Error('Invalid image filename')
+    }
+
+    if (!(await helper.pathExists(sourcePath))) {
+      throw new Error(`Image ${body.image} not found`)
+    }
+
+    const ext = path.extname(body.image).toLowerCase()
+    if (!env.allowedImageExtensions.includes(ext)) {
+      throw new Error('Invalid image type')
+    }
+
     // date based price
-    const { dateBasedPrices, ...carFields } = body
+    const { dateBasedPrices, image: _image, ...carFields } = body
     const dateBasedPriceIds: string[] = []
     if (body.isDateBasedPrice) {
       for (const dateBasePrice of dateBasedPrices) {
@@ -65,55 +81,24 @@ export const create = async (req: Request, res: Response) => {
     await car.save()
 
     // --------- image ---------
-    // 1. Sanitize filename
-    const safeImage = path.basename(body.image)
-
-    // If basename modified it → traversal attempt
-    if (safeImage !== body.image) {
+    const filename = `${car._id}_${Date.now()}${ext}`
+    const newPath = fileHelper.resolveSafeFilePath(env.CDN_CARS, filename)
+    if (!newPath) {
+      await DateBasedPrice.deleteMany({ _id: { $in: dateBasedPriceIds } })
       await Car.deleteOne({ _id: car._id })
-      logger.warn(`[car.create] Directory traversal attempt (image): ${body.image}`)
-      throw new Error('Invalid image filename')
+      logger.warn(`[car.create] Destination path escape attempt: ${filename}`)
+      throw new Error('Invalid image destination')
     }
 
-    const tempDir = path.resolve(env.CDN_TEMP_CARS)
-    const carsDir = path.resolve(env.CDN_CARS)
-
-    const sourcePath = path.resolve(tempDir, safeImage)
-
-    // 2. Ensure source stays inside temp directory
-    if (!sourcePath.startsWith(tempDir + path.sep)) {
-      await Car.deleteOne({ _id: car._id })
-      logger.warn(`[car.create] Source path escape attempt: ${sourcePath}`)
-      throw new Error('Invalid image path')
-    }
-
-    if (await helper.pathExists(sourcePath)) {
-      const ext = path.extname(safeImage).toLowerCase()
-
-      // 3. Restrict allowed extensions
-      if (!env.allowedImageExtensions.includes(ext)) {
-        await Car.deleteOne({ _id: car._id })
-        throw new Error('Invalid image type')
-      }
-
-      const filename = `${car._id}_${Date.now()}${ext}`
-      const newPath = path.resolve(carsDir, filename)
-
-      // 4. Ensure destination stays inside cars directory
-      if (!newPath.startsWith(carsDir + path.sep)) {
-        await Car.deleteOne({ _id: car._id })
-        logger.warn(`[car.create] Destination path escape attempt: ${newPath}`)
-        throw new Error('Invalid image destination')
-      }
-
+    try {
       await asyncFs.rename(sourcePath, newPath)
-
-      car.image = filename
-      await car.save()
-    } else {
+    } catch (renameErr) {
+      await DateBasedPrice.deleteMany({ _id: { $in: dateBasedPriceIds } })
       await Car.deleteOne({ _id: car._id })
-      throw new Error(`Image ${safeImage} not found`)
+      throw renameErr
     }
+    car.image = filename
+    await car.save()
     // --------- image ---------
 
     // notify admin if the car was created by a supplier
@@ -456,12 +441,7 @@ export const deleteCar = async (req: Request, res: Response) => {
         await DateBasedPrice.deleteMany({ _id: { $in: car.dateBasedPrices } })
       }
 
-      if (car.image) {
-        const image = path.join(env.CDN_CARS, car.image)
-        if (await helper.pathExists(image)) {
-          await asyncFs.unlink(image)
-        }
-      }
+      await fileHelper.safeUnlink(env.CDN_CARS, car.image, 'car.delete')
       await Booking.deleteMany({ car: car._id })
     } else {
       res.sendStatus(204)
@@ -489,13 +469,18 @@ export const createImage = async (req: Request, res: Response) => {
       throw new Error('[car.createImage] req.file not found')
     }
 
-    const filename = `${helper.getFilenameWithoutExtension(req.file.originalname)}_${nanoid()}_${Date.now()}${path.extname(req.file.originalname)}`
-    const filepath = path.join(env.CDN_TEMP_CARS, filename)
-
-    // security check: restrict allowed extensions
-    const ext = path.extname(filename)
-    if (!env.allowedImageExtensions.includes(ext.toLowerCase())) {
+    const ext = path.extname(req.file.originalname).toLowerCase()
+    if (!env.allowedImageExtensions.includes(ext)) {
       res.status(400).send('Invalid car image file type')
+      return
+    }
+
+    const baseName = path.basename(helper.getFilenameWithoutExtension(req.file.originalname))
+    const filename = `${baseName}_${nanoid()}_${Date.now()}${ext}`
+    const filepath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_CARS, filename)
+    if (!filepath) {
+      logger.warn(`[car.createImage] Invalid car image filename: ${filename}`)
+      res.status(400).send('Invalid car image filename')
       return
     }
 
@@ -542,23 +527,20 @@ export const updateImage = async (req: Request, res: Response) => {
       }
       // end of security check
 
-      if (car.image) {
-        const image = path.join(env.CDN_CARS, car.image)
-        if (await helper.pathExists(image)) {
-          await asyncFs.unlink(image)
-        }
-      }
-
-      const filename = `${car._id}_${Date.now()}${path.extname(file.originalname)}`
-      const filepath = path.join(env.CDN_CARS, filename)
-
-      // security check: restrict allowed extensions
-      const ext = path.extname(filename)
-      if (!env.allowedImageExtensions.includes(ext.toLowerCase())) {
+      const ext = path.extname(file.originalname).toLowerCase()
+      if (!env.allowedImageExtensions.includes(ext)) {
         res.status(400).send('Invalid car image file type')
         return
       }
 
+      const filename = `${car._id}_${Date.now()}${ext}`
+      const filepath = fileHelper.resolveSafeFilePath(env.CDN_CARS, filename)
+      if (!filepath) {
+        res.status(400).send('Invalid car image destination')
+        return
+      }
+
+      await fileHelper.safeUnlink(env.CDN_CARS, car.image, 'car.updateImage')
       await asyncFs.writeFile(filepath, file.buffer)
       car.image = filename
       await car.save()
@@ -600,12 +582,7 @@ export const deleteImage = async (req: Request, res: Response) => {
       }
       // end of security check
 
-      if (car.image) {
-        const image = path.join(env.CDN_CARS, car.image)
-        if (await helper.pathExists(image)) {
-          await asyncFs.unlink(image)
-        }
-      }
+      await fileHelper.safeUnlink(env.CDN_CARS, car.image, 'car.deleteImage')
       car.image = null
 
       await car.save()
@@ -630,22 +607,14 @@ export const deleteImage = async (req: Request, res: Response) => {
  * @returns {*}
  */
 export const deleteTempImage = async (req: Request, res: Response) => {
-  const { image } = req.params
+  const image = req.params.image as string
 
   try {
-    // prevent null bytes
-    if (image.includes('\0')) {
-      res.status(400).send('Invalid filename')
-      return
-    }
+    const targetPath = fileHelper.resolveSafeFilePath(env.CDN_TEMP_CARS, image)
 
-    const baseDir = path.resolve(env.CDN_TEMP_CARS)
-    const targetPath = path.resolve(baseDir, image as string)
-
-    // critical security check: prevent directory traversal
-    if (!targetPath.startsWith(baseDir + path.sep)) {
-      logger.warn(`Directory traversal attempt: ${image}`)
-      res.status(403).send('Forbidden')
+    if (!targetPath) {
+      logger.warn(`[car.deleteTempImage] Invalid target path for image: ${image}`)
+      res.sendStatus(403)
       return
     }
 
