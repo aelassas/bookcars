@@ -1547,6 +1547,13 @@ export const getUser = async (req: Request, res: Response) => {
       return
     }
 
+    if (sessionUserType === bookcarsTypes.UserType.Supplier) {
+      delete user.customerId
+      if (!isSelf && !isSupplierUser) {
+        delete user.birthDate
+      }
+    }
+
     res.json(user)
   } catch (err) {
     logger.error(`[user.getUser] ${i18n.t('ERROR')} ${id}`, err)
@@ -1923,6 +1930,7 @@ export const getUsers = async (req: Request, res: Response) => {
     }
     // end of security check
 
+    const isSupplier = sessionUser.type === bookcarsTypes.UserType.Supplier
     const keyword = escapeStringRegexp(String(req.query.s || ''))
     const options = 'i'
     const page = Number.parseInt(req.params.page as string, 10)
@@ -1930,10 +1938,17 @@ export const getUsers = async (req: Request, res: Response) => {
     const { body }: { body: bookcarsTypes.GetUsersBody } = req
     const { types, user: userId } = body
 
+    const requestedTypes = Array.isArray(types) ? types : []
+    const effectiveTypes = isSupplier
+      ? requestedTypes.filter(
+        (type) => type === bookcarsTypes.UserType.User || type === bookcarsTypes.UserType.Supplier,
+      )
+      : requestedTypes
+
     const $match: mongoose.QueryFilter<env.User> = {
       $and: [
         {
-          type: { $in: types },
+          type: { $in: effectiveTypes },
         },
         {
           $or: [
@@ -1947,8 +1962,38 @@ export const getUsers = async (req: Request, res: Response) => {
       ],
     }
 
+    if (isSupplier) {
+      $match.$and!.push({
+        $or: [
+          {
+            type: bookcarsTypes.UserType.User,
+            supplier: sessionUser._id,
+          },
+          {
+            _id: sessionUser._id,
+          },
+        ],
+      })
+    }
+
     if (userId) {
       $match.$and!.push({ _id: { $ne: new mongoose.Types.ObjectId(userId) } })
+    }
+
+    const $project: Record<string, 1> = {
+      supplier: 1,
+      email: 1,
+      phone: 1,
+      fullName: 1,
+      verified: 1,
+      language: 1,
+      enableEmailNotifications: 1,
+      avatar: 1,
+      bio: 1,
+      location: 1,
+      type: 1,
+      blacklisted: 1,
+      ...(!isSupplier ? { birthDate: 1, customerId: 1 } : {}),
     }
 
     const users = await User.aggregate(
@@ -1957,22 +2002,7 @@ export const getUsers = async (req: Request, res: Response) => {
           $match,
         },
         {
-          $project: {
-            supplier: 1,
-            email: 1,
-            phone: 1,
-            fullName: 1,
-            verified: 1,
-            language: 1,
-            enableEmailNotifications: 1,
-            avatar: 1,
-            bio: 1,
-            location: 1,
-            type: 1,
-            blacklisted: 1,
-            birthDate: 1,
-            customerId: 1,
-          },
+          $project,
         },
         {
           $facet: {

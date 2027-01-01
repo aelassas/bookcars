@@ -1494,6 +1494,86 @@ describe('GET /api/user/:id', () => {
 
     await testHelper.signout(token)
   })
+
+  it('omits customerId and restricts birthDate and cross-tenant access for suppliers', async () => {
+    const supplier1Id = await testHelper.createSupplier(testHelper.GetRandomEmail(), 'GetUser Supplier 1')
+    const supplier2Id = await testHelper.createSupplier(testHelper.GetRandomEmail(), 'GetUser Supplier 2')
+
+    const supplierBirthDate = new Date(1985, 2, 10)
+    await User.findByIdAndUpdate(supplier1Id, {
+      birthDate: supplierBirthDate,
+      customerId: `cus_${nanoid()}`,
+    })
+
+    const ownBirthDate = new Date(1990, 4, 15)
+    const ownCustomerId = `cus_${nanoid()}`
+    const ownUser = new User({
+      email: testHelper.GetRandomEmail(),
+      fullName: 'GetUser Supplier 1 Customer',
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+      supplier: supplier1Id,
+      birthDate: ownBirthDate,
+      customerId: ownCustomerId,
+    })
+    await ownUser.save()
+
+    const otherUser = new User({
+      email: testHelper.GetRandomEmail(),
+      fullName: 'GetUser Supplier 2 Customer',
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+      supplier: supplier2Id,
+      birthDate: new Date(1988, 1, 2),
+      customerId: `cus_${nanoid()}`,
+    })
+    await otherUser.save()
+
+    const supplier1Token = await testHelper.generateToken(supplier1Id)
+    const adminToken = await testHelper.signinAsAdmin()
+
+    try {
+      // Supplier reading self: birthDate returned, customerId omitted
+      let res = await request(app)
+        .get(`/api/user/${supplier1Id}`)
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+      expect(res.statusCode).toBe(200)
+      expect(res.body).not.toHaveProperty('customerId')
+      expect(res.body.birthDate).toBe(supplierBirthDate.toISOString())
+
+      // Supplier reading own user: birthDate returned, customerId omitted
+      res = await request(app)
+        .get(`/api/user/${ownUser._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+      expect(res.statusCode).toBe(200)
+      expect(res.body).not.toHaveProperty('customerId')
+      expect(res.body.birthDate).toBe(ownBirthDate.toISOString())
+
+      // Supplier reading another supplier or its user: rejected with 403
+      res = await request(app)
+        .get(`/api/user/${supplier2Id}`)
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+      expect(res.statusCode).toBe(403)
+
+      res = await request(app)
+        .get(`/api/user/${otherUser._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+      expect(res.statusCode).toBe(403)
+
+      // Admin reading supplier's user: both birthDate and customerId returned
+      res = await request(app)
+        .get(`/api/user/${ownUser._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, adminToken)
+      expect(res.statusCode).toBe(200)
+      expect(res.body.customerId).toBe(ownCustomerId)
+      expect(res.body.birthDate).toBe(ownBirthDate.toISOString())
+    } finally {
+      await testHelper.signout(adminToken)
+      await User.deleteMany({ _id: { $in: [ownUser._id, otherUser._id] } })
+      await testHelper.deleteSupplier(supplier1Id)
+      await testHelper.deleteSupplier(supplier2Id)
+    }
+  })
 })
 
 describe('POST /api/create-avatar', () => {
@@ -2150,6 +2230,117 @@ describe('POST /api/users/:page/:size', () => {
     expect(res.statusCode).toBe(400)
 
     await testHelper.signout(token)
+  })
+
+  it('scopes supplier user listing to own users and self, strips PII payment fields, and preserves birthDate/customerId on update', async () => {
+    const supplier1Id = await testHelper.createSupplier(testHelper.GetRandomEmail(), 'Supplier 1')
+    const supplier2Id = await testHelper.createSupplier(testHelper.GetRandomEmail(), 'Supplier 2')
+
+    const ownBirthDate = new Date(1990, 4, 15)
+    const ownCustomerId = `cus_${nanoid()}`
+    const ownUser = new User({
+      email: testHelper.GetRandomEmail(),
+      fullName: 'Supplier 1 Customer',
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+      supplier: supplier1Id,
+      birthDate: ownBirthDate,
+      customerId: ownCustomerId,
+    })
+    await ownUser.save()
+
+    const otherUser = new User({
+      email: testHelper.GetRandomEmail(),
+      fullName: 'Supplier 2 Customer',
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+      supplier: supplier2Id,
+      birthDate: new Date(1988, 1, 2),
+      customerId: `cus_${nanoid()}`,
+    })
+    await otherUser.save()
+
+    const supplier1Token = await testHelper.generateToken(supplier1Id)
+    const regularUserToken = await testHelper.generateToken(ownUser._id.toString())
+
+    try {
+      // Supplier requesting all types only gets itself and its own customers
+      let res = await request(app)
+        .post(`/api/users/${testHelper.PAGE}/100`)
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+        .send({
+          types: [bookcarsTypes.UserType.Admin, bookcarsTypes.UserType.Supplier, bookcarsTypes.UserType.User],
+        })
+      expect(res.statusCode).toBe(200)
+      const resultData = res.body[0].resultData as Array<Record<string, unknown>>
+      const returnedIds = resultData.map((u) => String(u._id))
+
+      expect(returnedIds).toContain(supplier1Id)
+      expect(returnedIds).toContain(ownUser._id.toString())
+      expect(returnedIds).not.toContain(supplier2Id)
+      expect(returnedIds).not.toContain(otherUser._id.toString())
+      expect(returnedIds).not.toContain(testHelper.getAdminUserId())
+
+      // birthDate and customerId must not be exposed to suppliers
+      for (const item of resultData) {
+        expect(item).not.toHaveProperty('birthDate')
+        expect(item).not.toHaveProperty('customerId')
+      }
+
+      // Supplier requesting only Admin type receives no results
+      res = await request(app)
+        .post(`/api/users/${testHelper.PAGE}/100`)
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+        .send({
+          types: [bookcarsTypes.UserType.Admin],
+        })
+      expect(res.statusCode).toBe(200)
+      expect(res.body[0].resultData).toHaveLength(0)
+
+      // Regular user is rejected
+      res = await request(app)
+        .post(`/api/users/${testHelper.PAGE}/10`)
+        .set(env.X_ACCESS_TOKEN, regularUserToken)
+        .send({
+          types: [bookcarsTypes.UserType.User],
+        })
+      expect(res.statusCode).toBe(403)
+
+      // Supplier updating own user without birthDate/customerId preserves both fields
+      res = await request(app)
+        .post('/api/update-user')
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+        .send({
+          _id: ownUser._id.toString(),
+          fullName: 'Supplier 1 Customer Updated',
+          phone: '01020304',
+          location: 'Updated Location',
+          bio: 'Updated Bio',
+          birthDate: ownBirthDate,
+        })
+      expect(res.statusCode).toBe(200)
+      const updatedOwnUser = await User.findById(ownUser._id)
+      expect(updatedOwnUser?.fullName).toBe('Supplier 1 Customer Updated')
+      expect(updatedOwnUser?.birthDate).toStrictEqual(ownBirthDate)
+      expect(updatedOwnUser?.customerId).toBe(ownCustomerId)
+
+      // Supplier cannot update another supplier's user
+      res = await request(app)
+        .post('/api/update-user')
+        .set(env.X_ACCESS_TOKEN, supplier1Token)
+        .send({
+          _id: otherUser._id.toString(),
+          fullName: 'Unauthorized Update',
+          phone: '',
+          location: '',
+          bio: '',
+        })
+      expect(res.statusCode).toBe(403)
+    } finally {
+      await User.deleteMany({ _id: { $in: [ownUser._id, otherUser._id] } })
+      await testHelper.deleteSupplier(supplier1Id)
+      await testHelper.deleteSupplier(supplier2Id)
+    }
   })
 })
 
