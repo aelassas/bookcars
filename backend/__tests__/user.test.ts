@@ -3023,3 +3023,151 @@ describe('Push token, email notification, and license authorization security', (
     expect((await User.findById(victimCustomerId))?.license).toBeNull()
   })
 })
+
+describe('Path traversal protection on avatar, license, and contracts', () => {
+  const createdEmails: string[] = []
+  const createdFiles: string[] = []
+
+  afterEach(async () => {
+    await User.deleteMany({ email: { $in: createdEmails } })
+    createdEmails.length = 0
+
+    for (const file of createdFiles) {
+      if (await helper.pathExists(file)) {
+        await asyncFs.unlink(file)
+      }
+    }
+    createdFiles.length = 0
+  })
+
+  it('rejects traversal avatar on sign-up without creating the account', async () => {
+    const targetName = `target-${nanoid()}.jpg`
+    const targetPath = path.join(env.CDN_CARS, targetName)
+    await asyncFs.copyFile(AVATAR1_PATH, targetPath)
+    createdFiles.push(targetPath)
+
+    const email = testHelper.GetRandomEmail()
+    createdEmails.push(email)
+
+    const res = await request(app)
+      .post('/api/sign-up')
+      .send({
+        email,
+        password: testHelper.PASSWORD,
+        fullName: 'Traversal Signup User',
+        language: testHelper.LANGUAGE,
+        avatar: `../cars/${targetName}`,
+      })
+
+    expect(res.statusCode).toBe(400)
+    expect(await User.findOne({ email })).toBeNull()
+    expect(await helper.pathExists(targetPath)).toBe(true)
+  })
+
+  it('ignores license and contracts fields on sign-up', async () => {
+    const targetName = `target-${nanoid()}.jpg`
+    const targetPath = path.join(env.CDN_CARS, targetName)
+    await asyncFs.copyFile(AVATAR1_PATH, targetPath)
+    createdFiles.push(targetPath)
+
+    const email = testHelper.GetRandomEmail()
+    createdEmails.push(email)
+
+    const res = await request(app)
+      .post('/api/sign-up')
+      .send({
+        email,
+        password: testHelper.PASSWORD,
+        fullName: 'Mass Assignment Signup User',
+        language: testHelper.LANGUAGE,
+        license: `../cars/${targetName}`,
+        contracts: [{ language: 'en', file: `../cars/${targetName}` }],
+      })
+
+    expect(res.statusCode).toBe(200)
+    const user = await User.findOne({ email })
+    if (user) {
+      expect(user.license).toBeUndefined()
+      expect(user.contracts).toHaveLength(0)
+    }
+    expect(await helper.pathExists(targetPath)).toBe(true)
+  })
+
+  it('never unlinks files outside CDN directories on delete/update routes or deleteUsers', async () => {
+    const targetName = `target-${nanoid()}.jpg`
+    const targetPath = path.join(env.CDN_CARS, targetName)
+    await asyncFs.copyFile(AVATAR1_PATH, targetPath)
+    createdFiles.push(targetPath)
+
+    const email = testHelper.GetRandomEmail()
+    createdEmails.push(email)
+    const user = new User({
+      email,
+      fullName: 'Seeded Traversal User',
+      language: testHelper.LANGUAGE,
+      type: bookcarsTypes.UserType.User,
+      avatar: `../cars/${targetName}`,
+      license: `../cars/${targetName}`,
+      contracts: [{ language: 'en', file: `../cars/${targetName}` }],
+      verified: true,
+      active: true,
+    })
+    await user.save()
+
+    const userToken = await testHelper.generateToken(user._id.toString())
+    const adminToken = await testHelper.signinAsAdmin()
+
+    try {
+      // delete-avatar must not unlink targetPath
+      let res = await request(app)
+        .post(`/api/delete-avatar/${user._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, userToken)
+      expect(res.statusCode).toBe(200)
+      expect(await helper.pathExists(targetPath)).toBe(true)
+
+      // delete-license must not unlink targetPath
+      res = await request(app)
+        .post(`/api/delete-license/${user._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, userToken)
+      expect(res.statusCode).toBe(200)
+      expect(await helper.pathExists(targetPath)).toBe(true)
+
+      // Re-seed traversal values and verify update-avatar / update-license
+      user.avatar = `../cars/${targetName}`
+      user.license = `../cars/${targetName}`
+      await user.save()
+
+      res = await request(app)
+        .post(`/api/update-avatar/${user._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, userToken)
+        .attach('image', AVATAR2_PATH)
+      expect(res.statusCode).toBe(200)
+      expect(await helper.pathExists(targetPath)).toBe(true)
+      createdFiles.push(path.join(env.CDN_USERS, res.body as string))
+
+      res = await request(app)
+        .post(`/api/update-license/${user._id.toString()}`)
+        .set(env.X_ACCESS_TOKEN, userToken)
+        .attach('file', LICENSE1_PATH)
+      expect(res.statusCode).toBe(200)
+      expect(await helper.pathExists(targetPath)).toBe(true)
+      createdFiles.push(path.join(env.CDN_LICENSES, res.body as string))
+
+      // Re-seed traversal values and verify delete-users
+      user.avatar = `../cars/${targetName}`
+      user.license = `../cars/${targetName}`
+      user.contracts = [{ language: 'en', file: `../cars/${targetName}` }]
+      await user.save()
+
+      res = await request(app)
+        .post('/api/delete-users')
+        .set(env.X_ACCESS_TOKEN, adminToken)
+        .send([user._id.toString()])
+      expect(res.statusCode).toBe(200)
+      expect(await User.findById(user._id)).toBeNull()
+      expect(await helper.pathExists(targetPath)).toBe(true)
+    } finally {
+      await testHelper.signout(adminToken)
+    }
+  })
+})

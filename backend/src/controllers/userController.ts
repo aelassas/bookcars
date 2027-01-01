@@ -36,8 +36,82 @@ const getStatusMessage = (lang: string, msg: string) => (
   `<!DOCTYPE html><html lang="'${lang}'"><head></head><body><p>${msg}</p></body></html>`
 )
 
+/**
+ * Check whether an error is a MongoDB duplicate key error (code 11000).
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
 const isDuplicateEmailError = (err: unknown) =>
   typeof err === 'object' && err !== null && 'code' in err && err.code === 11000
+
+/**
+ * Validate that a value is a well-formed HTTP or HTTPS URL string.
+ *
+ * @param {unknown} value
+ * @returns {value is string}
+ */
+const isSafeHttpUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') {
+    return false
+  }
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Resolve a filename against a base directory while preventing path traversal.
+ * Returns null if the filename contains null bytes, directory separators, or escapes baseDir.
+ *
+ * @param {string} baseDir
+ * @param {string} filename
+ * @returns {(string | null)}
+ */
+const resolveSafeFilePath = (baseDir: string, filename: string): string | null => {
+  if (!filename || typeof filename !== 'string' || filename.includes('\0')) {
+    return null
+  }
+  if (filename === '.' || filename === '..' || path.basename(filename) !== filename) {
+    return null
+  }
+  const resolvedBase = path.resolve(baseDir)
+  const targetPath = path.resolve(resolvedBase, filename)
+  if (!targetPath.startsWith(resolvedBase + path.sep)) {
+    return null
+  }
+  return targetPath
+}
+
+/**
+ * Safely delete a file within a base directory, logging a warning if the path is unsafe.
+ *
+ * @async
+ * @param {string} baseDir
+ * @param {(string | null | undefined)} filename
+ * @param {string} context
+ * @returns {Promise<void>}
+ */
+const safeUnlink = async (
+  baseDir: string,
+  filename: string | null | undefined,
+  context: string,
+) => {
+  if (!filename) {
+    return
+  }
+  const targetPath = resolveSafeFilePath(baseDir, filename)
+  if (!targetPath) {
+    logger.warn(`[${context}] Blocked unsafe file deletion path: ${filename}`)
+    return
+  }
+  if (await helper.pathExists(targetPath)) {
+    await asyncFs.unlink(targetPath)
+  }
+}
 
 /**
  * Sign Up.
@@ -56,73 +130,58 @@ const _signup = async (req: Request, res: Response, userType: bookcarsTypes.User
   //
   let user: HydratedDocument<env.User>
   try {
-    body.email = helper.trim(body.email, ' ')
-    body.active = true
-    body.verified = false
-    body.blacklisted = false
-    body.type = userType
+    const email = helper.trim(body.email, ' ')
+    const passwordHash = await authHelper.hashPassword(body.password)
 
-    const { password } = body
-    const passwordHash = await authHelper.hashPassword(password)
-    body.password = passwordHash
-
-    user = new User(body)
-    await user.save()
-
-    // avatar
+    // Validate avatar BEFORE saving the user
+    let avatarTempPath: string | null = null
+    let avatarExt = ''
     if (body.avatar) {
-      // -----------------------------
-      // 1️. Sanitize filename
-      // -----------------------------
-      const safeAvatar = path.basename(body.avatar)
-
-      // If basename changed it, it's a traversal attempt
-      if (safeAvatar !== body.avatar) {
+      avatarTempPath = resolveSafeFilePath(env.CDN_TEMP_USERS, body.avatar)
+      if (!avatarTempPath) {
         logger.warn(`[user.signup] Directory traversal attempt (avatar): ${body.avatar}`)
         res.status(400).send('Invalid avatar filename')
         return
       }
-
-      const tempDir = path.resolve(env.CDN_TEMP_USERS)
-      const usersDir = path.resolve(env.CDN_USERS)
-
-      const avatarPath = path.resolve(tempDir, safeAvatar)
-
-      // -----------------------------
-      // 2️. Ensure source is inside temp directory
-      // -----------------------------
-      if (!avatarPath.startsWith(tempDir + path.sep)) {
-        logger.warn(`[user.signup] Avatar source path escape attempt: ${avatarPath}`)
-        res.status(400).send('Invalid avatar path')
-        return
-      }
-
-      if (await helper.pathExists(avatarPath)) {
-        const ext = path.extname(safeAvatar)
-
-        // security check: restrict allowed extensions
-        if (!env.allowedImageExtensions.includes(ext.toLowerCase())) {
+      if (await helper.pathExists(avatarTempPath)) {
+        avatarExt = path.extname(body.avatar)
+        if (!env.allowedImageExtensions.includes(avatarExt.toLowerCase())) {
           res.status(400).send('Invalid avatar file type')
           return
         }
-
-        const filename = `${user._id}_${Date.now()}${ext}`
-        const newPath = path.resolve(usersDir, filename)
-
-        // -----------------------------
-        // 3. Ensure destination is inside users directory
-        // -----------------------------
-        if (!newPath.startsWith(usersDir + path.sep)) {
-          logger.warn(`[user.signup] Avatar destination path escape attempt: ${newPath}`)
-          res.status(400).send('Invalid avatar destination')
-          return
-        }
-
-        await asyncFs.rename(avatarPath, newPath)
-
-        user.avatar = filename
-        await user.save()
+      } else {
+        avatarTempPath = null
       }
+    }
+
+    user = new User({
+      email,
+      fullName: body.fullName,
+      password: passwordHash,
+      birthDate: body.birthDate,
+      phone: body.phone,
+      language: body.language,
+      active: true,
+      verified: false,
+      blacklisted: false,
+      type: userType,
+    })
+    await user.save()
+
+    // Move validated temp avatar and persist filename only after rename succeeds
+    if (avatarTempPath && avatarExt) {
+      const filename = `${user._id}_${Date.now()}${avatarExt}`
+      const newPath = resolveSafeFilePath(env.CDN_USERS, filename)
+      if (!newPath) {
+        logger.warn(`[user.signup] Avatar destination path escape attempt: ${filename}`)
+        await user.deleteOne()
+        res.status(400).send('Invalid avatar destination')
+        return
+      }
+
+      await asyncFs.rename(avatarTempPath, newPath)
+      user.avatar = filename
+      await user.save()
     }
   } catch (err) {
     if (isDuplicateEmailError(err)) {
@@ -266,19 +325,46 @@ export const create = async (req: Request, res: Response) => {
     body.type = targetType
     // end of security check
 
-    body.verified = false
-    body.blacklisted = false
-
-    if (body.password) {
-      const { password } = body
-      const passwordHash = await authHelper.hashPassword(password)
-      body.password = passwordHash
+    // Validate avatar and license filenames BEFORE saving the user
+    if (body.avatar && !resolveSafeFilePath(env.CDN_TEMP_USERS, body.avatar)) {
+      logger.warn(`[user.create] Directory traversal attempt (avatar): ${body.avatar}`)
+      res.status(400).send('Invalid avatar filename')
+      return
     }
 
-    const { contracts } = body
-    body.contracts = undefined
+    if (
+      body.license
+      && targetType === bookcarsTypes.UserType.User
+      && !resolveSafeFilePath(env.CDN_TEMP_LICENSES, body.license)
+    ) {
+      logger.warn(`[user.create] Directory traversal attempt (license): ${body.license}`)
+      res.status(400).send('Invalid license filename')
+      return
+    }
 
-    const user = new User(body)
+    const passwordHash = body.password ? await authHelper.hashPassword(body.password) : undefined
+    const { contracts } = body
+
+    const user = new User({
+      supplier: body.supplier,
+      email: body.email,
+      phone: body.phone,
+      fullName: body.fullName,
+      password: passwordHash,
+      birthDate: body.birthDate,
+      verified: false,
+      language: body.language,
+      bio: body.bio,
+      location: body.location,
+      type: targetType,
+      blacklisted: false,
+      payLater: body.payLater,
+      licenseRequired: body.licenseRequired,
+      minimumRentalDays: body.minimumRentalDays,
+      priceChangeRate: body.priceChangeRate,
+      supplierCarLimit: body.supplierCarLimit,
+      notifyAdminOnNewCar: body.notifyAdminOnNewCar,
+    })
     await user.save()
 
     // contracts
@@ -303,41 +389,26 @@ export const create = async (req: Request, res: Response) => {
         // -----------------------------
         // 2. Sanitize filename (prevent traversal)
         // -----------------------------
-        const safeFile = path.basename(contract.file)
-
-        // If basename changed it, it's a traversal attempt
-        if (safeFile !== contract.file) {
+        const tempFile = resolveSafeFilePath(env.CDN_TEMP_CONTRACTS, contract.file)
+        if (!tempFile) {
           logger.warn(`[contract] Directory traversal attempt (file): ${contract.file}`)
           continue
         }
 
         // security check: restrict allowed extensions
-        const ext = path.extname(safeFile)
+        const ext = path.extname(contract.file)
         if (!env.allowedContractExtensions.includes(ext.toLowerCase())) {
           res.status(400).send('Invalid contract file type')
           return
         }
 
-        const tempDir = path.resolve(env.CDN_TEMP_CONTRACTS)
-        const contractsDir = path.resolve(env.CDN_CONTRACTS)
-
-        const tempFile = path.resolve(tempDir, safeFile)
-
-        // Ensure source stays inside temp directory
-        if (!tempFile.startsWith(tempDir + path.sep)) {
-          logger.warn(`[contract] Source path escape attempt: ${tempFile}`)
-          continue
-        }
-
         if (await helper.pathExists(tempFile)) {
-          const ext = path.extname(safeFile)
-
           const filename = `${user._id.toString()}_${language}${ext}`
-          const newPath = path.resolve(contractsDir, filename)
+          const newPath = resolveSafeFilePath(env.CDN_CONTRACTS, filename)
 
           // Ensure destination stays inside contracts directory
-          if (!newPath.startsWith(contractsDir + path.sep)) {
-            logger.warn(`[contract] Destination path escape attempt: ${newPath}`)
+          if (!newPath) {
+            logger.warn(`[contract] Destination path escape attempt: ${filename}`)
             continue
           }
 
@@ -345,7 +416,7 @@ export const create = async (req: Request, res: Response) => {
 
           finalContracts.push({
             language,
-            file: filename
+            file: filename,
           })
         }
       }
@@ -356,34 +427,15 @@ export const create = async (req: Request, res: Response) => {
 
     // avatar
     if (body.avatar) {
-      // -----------------------------
-      // 1️. Sanitize filename
-      // -----------------------------
-      const safeAvatar = path.basename(body.avatar)
-
-      // If basename changed it, it's a traversal attempt
-      if (safeAvatar !== body.avatar) {
+      const avatarPath = resolveSafeFilePath(env.CDN_TEMP_USERS, body.avatar)
+      if (!avatarPath) {
         logger.warn(`[user.create] Directory traversal attempt (avatar): ${body.avatar}`)
         res.status(400).send('Invalid avatar filename')
         return
       }
 
-      const tempDir = path.resolve(env.CDN_TEMP_USERS)
-      const usersDir = path.resolve(env.CDN_USERS)
-
-      const avatarPath = path.resolve(tempDir, safeAvatar)
-
-      // -----------------------------
-      // 2️. Ensure source is inside temp directory
-      // -----------------------------
-      if (!avatarPath.startsWith(tempDir + path.sep)) {
-        logger.warn(`[user.create] Avatar source path escape attempt: ${avatarPath}`)
-        res.status(400).send('Invalid avatar path')
-        return
-      }
-
       if (await helper.pathExists(avatarPath)) {
-        const ext = path.extname(safeAvatar)
+        const ext = path.extname(body.avatar)
 
         // security check: restrict allowed extensions
         if (!env.allowedImageExtensions.includes(ext.toLowerCase())) {
@@ -392,13 +444,10 @@ export const create = async (req: Request, res: Response) => {
         }
 
         const filename = `${user._id}_${Date.now()}${ext}`
-        const newPath = path.resolve(usersDir, filename)
+        const newPath = resolveSafeFilePath(env.CDN_USERS, filename)
 
-        // -----------------------------
-        // 3. Ensure destination is inside users directory
-        // -----------------------------
-        if (!newPath.startsWith(usersDir + path.sep)) {
-          logger.warn(`[user.create] Avatar destination path escape attempt: ${newPath}`)
+        if (!newPath) {
+          logger.warn(`[user.create] Avatar destination path escape attempt: ${filename}`)
           res.status(400).send('Invalid avatar destination')
           return
         }
@@ -412,48 +461,26 @@ export const create = async (req: Request, res: Response) => {
 
     // license
     if (body.license && user.type === bookcarsTypes.UserType.User) {
-      // -----------------------------
-      // 1. Sanitize filename
-      // -----------------------------
-      const safeLicense = path.basename(body.license)
-
-      // If basename changed it, it's a traversal attempt
-      if (safeLicense !== body.license) {
+      const licensePath = resolveSafeFilePath(env.CDN_TEMP_LICENSES, body.license)
+      if (!licensePath) {
         logger.warn(`[user.create] Directory traversal attempt (license): ${body.license}`)
         res.status(400).send('Invalid license filename')
         return
       }
 
-      const tempDir = path.resolve(env.CDN_TEMP_LICENSES)
-      const licensesDir = path.resolve(env.CDN_LICENSES)
-
-      const licensePath = path.resolve(tempDir, safeLicense)
-
-      // -----------------------------
-      // 2. Ensure source stays inside temp directory
-      // -----------------------------
-      if (!licensePath.startsWith(tempDir + path.sep)) {
-        logger.warn(`[user.create] License source path escape attempt: ${licensePath}`)
-        res.status(400).send('Invalid license path')
-        return
-      }
-
       if (await helper.pathExists(licensePath)) {
         // security check: restrict allowed extensions
-        const ext = path.extname(safeLicense)
+        const ext = path.extname(body.license)
         if (!env.allowedLicenseExtensions.includes(ext.toLowerCase())) {
           res.status(400).send('Invalid license file type')
           return
         }
 
         const filename = `${user._id}${ext}`
-        const newPath = path.resolve(licensesDir, filename)
+        const newPath = resolveSafeFilePath(env.CDN_LICENSES, filename)
 
-        // -----------------------------
-        // 3. Ensure destination stays inside licenses directory
-        // -----------------------------
-        if (!newPath.startsWith(licensesDir + path.sep)) {
-          logger.warn(`[user.create] License destination path escape attempt: ${newPath}`)
+        if (!newPath) {
+          logger.warn(`[user.create] License destination path escape attempt: ${filename}`)
           res.status(400).send('Invalid license destination')
           return
         }
@@ -500,7 +527,6 @@ export const create = async (req: Request, res: Response) => {
     res.status(400).send(i18n.t('ERROR') + err)
   }
 }
-
 /**
  * Check a Validation Token.
  *
@@ -873,7 +899,7 @@ export const socialSignin = async (req: Request, res: Response) => {
         enableEmailNotifications: true,
         type: bookcarsTypes.UserType.User,
         blacklisted: false,
-        avatar,
+        avatar: isSafeHttpUrl(avatar) ? avatar : undefined,
         isSocial: true,
       })
       await user.save()
@@ -1653,11 +1679,7 @@ export const updateAvatar = async (req: Request, res: Response) => {
     }
 
     if (user.avatar && !user.avatar.startsWith('http')) {
-      const avatar = path.join(env.CDN_USERS, user.avatar)
-
-      if (await helper.pathExists(avatar)) {
-        await asyncFs.unlink(avatar)
-      }
+      await safeUnlink(env.CDN_USERS, user.avatar, 'user.updateAvatar')
     }
 
     await asyncFs.writeFile(filepath, req.file.buffer)
@@ -1707,10 +1729,7 @@ export const deleteAvatar = async (req: Request, res: Response) => {
       }
 
       if (user.avatar && !user.avatar.startsWith('http')) {
-        const avatar = path.join(env.CDN_USERS, user.avatar)
-        if (await helper.pathExists(avatar)) {
-          await asyncFs.unlink(avatar)
-        }
+        await safeUnlink(env.CDN_USERS, user.avatar, 'user.deleteAvatar')
       }
       user.avatar = undefined
 
@@ -2057,30 +2076,17 @@ export const deleteUsers = async (req: Request, res: Response) => {
 
         await User.deleteOne({ _id: id })
 
-        if (user.avatar) {
-          const avatar = path.join(env.CDN_USERS, user.avatar)
-          if (await helper.pathExists(avatar)) {
-            await asyncFs.unlink(avatar)
-          }
+        if (user.avatar && !user.avatar.startsWith('http')) {
+          await safeUnlink(env.CDN_USERS, user.avatar, 'user.delete')
         }
 
         if (user.contracts && user.contracts.length > 0) {
           for (const contract of user.contracts) {
-            if (contract.file) {
-              const file = path.join(env.CDN_CONTRACTS, contract.file)
-              if (await helper.pathExists(file)) {
-                await asyncFs.unlink(file)
-              }
-            }
+            await safeUnlink(env.CDN_CONTRACTS, contract.file, 'user.delete')
           }
         }
 
-        if (user.license) {
-          const file = path.join(env.CDN_LICENSES, user.license)
-          if (await helper.pathExists(file)) {
-            await asyncFs.unlink(file)
-          }
-        }
+        await safeUnlink(env.CDN_LICENSES, user.license, 'user.delete')
 
         if (user.type === bookcarsTypes.UserType.Supplier) {
           const additionalDrivers = (
@@ -2096,12 +2102,7 @@ export const deleteUsers = async (req: Request, res: Response) => {
           const cars = await Car.find({ supplier: id })
           await Car.deleteMany({ supplier: id })
           for (const car of cars) {
-            if (car.image) {
-              const image = path.join(env.CDN_CARS, car.image)
-              if (await helper.pathExists(image)) {
-                await asyncFs.unlink(image)
-              }
-            }
+            await safeUnlink(env.CDN_CARS, car.image, 'user.delete')
           }
         } else if (user.type === bookcarsTypes.UserType.User) {
           await Booking.deleteMany({ driver: id })
@@ -2391,12 +2392,7 @@ export const updateLicense = async (req: Request, res: Response) => {
       }
       // end of security check
 
-      if (user.license) {
-        const licenseFile = path.join(env.CDN_LICENSES, user.license)
-        if (await helper.pathExists(licenseFile)) {
-          await asyncFs.unlink(licenseFile)
-        }
-      }
+      await safeUnlink(env.CDN_LICENSES, user.license, 'user.updateLicense')
 
       const filename = `${user._id.toString()}${path.extname(file.originalname)}`
       const filepath = path.join(env.CDN_LICENSES, filename)
@@ -2465,10 +2461,7 @@ export const deleteLicense = async (req: Request, res: Response) => {
       // end of security check
 
       if (user.license) {
-        const licenseFile = path.join(env.CDN_LICENSES, user.license)
-        if (await helper.pathExists(licenseFile)) {
-          await asyncFs.unlink(licenseFile)
-        }
+        await safeUnlink(env.CDN_LICENSES, user.license, 'user.deleteLicense')
         user.license = null
       }
 
