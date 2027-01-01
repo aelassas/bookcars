@@ -1,5 +1,19 @@
 # Releases
 
+## [BookCars 10.2](https://github.com/aelassas/bookcars/releases/tag/v10.2) – 2027-01-01
+
+* fix(backend): scope supplier user listing and restrict PII fields ([GHSA-fq29-gjrr-w54x](https://github.com/aelassas/bookcars/security/advisories/GHSA-fq29-gjrr-w54x), reported by @Mrcubys)
+* fix(backend): prevent path traversal and mass assignment in user file handling ([GHSA-6rh2-j2vw-2v9j](https://github.com/aelassas/bookcars/security/advisories/GHSA-6rh2-j2vw-2v9j), reported by @ryanchou1994)
+* fix(backend): harden file upload validation and prevent path traversal
+
+### Assets
+- [bookcars-10.2.apk](https://github.com/aelassas/bookcars/releases/download/v10.2/bookcars-10.2.apk) (114.54 MB)
+- [bookcars-db.zip](https://github.com/aelassas/bookcars/releases/download/v10.2/bookcars-db.zip) (8.64 MB)
+
+### Source Code
+- [Source code (zip)](https://api.github.com/repos/aelassas/bookcars/zipball/v10.2)
+- [Source code (tar)](https://api.github.com/repos/aelassas/bookcars/tarball/v10.2)
+
 ## [BookCars 10.1](https://github.com/aelassas/bookcars/releases/tag/v10.1) – 2026-12-30
 
 * fix(security): prevent Stripe and PayPal payment replay across bookings ([GHSA-2472-gh7w-jvw7](https://github.com/aelassas/bookcars/security/advisories/GHSA-2472-gh7w-jvw7), reported by @hey-research-lab)
